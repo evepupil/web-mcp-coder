@@ -11,8 +11,8 @@
 | 里程碑 | 目标 | 状态 | 依赖 | 模块文档 | 退出标准 |
 | :--- | :--- | :---: | :---: | :--- | :--- |
 | **`M0`** | 搭建严格模式 Monorepo 工程基座、共享协议与配置/SQLite 存储底座 | 已完成 | — | [工程基座与共享协议.md](file:///d:/project/web-mcp-coder/docs/模块设计/工程基座与共享协议.md)<br>[配置与日志存储.md](file:///d:/project/web-mcp-coder/docs/模块设计/配置与日志存储.md) | 本地低并发跑通 `pnpm build + biome + vitest` 门禁；配置原子读写与 SQLite 表迁移核心单测通过 |
-| **`M1`** | 实现项目真实路径沙箱、四档权限守卫、自托管 OAuth 2.1 与密钥鉴权、远端编程 MCP（10 工具）及 CF Tunnel 托管 | 进行中 | `M0` | [项目沙箱与权限鉴权.md](file:///d:/project/web-mcp-coder/docs/模块设计/项目沙箱与权限鉴权.md)<br>[远端编程MCP与公网隧道.md](file:///d:/project/web-mcp-coder/docs/模块设计/远端编程MCP与公网隧道.md) | 沙箱防越界、四档权限、`edit_file` 与鉴权核心单测全绿；远端编程端口可经 CF Tunnel 暴露并记录毫秒耗时审计日志 |
-| **`M2`** | 实现内部控制端口（REST + WebSocket 日志流）、后台守护自拉起与 `wmc` CLI 全套命令（含 `mcp-local` 桥接） | 未开始 | `M1` | [守护进程控制面与CLI.md](file:///d:/project/web-mcp-coder/docs/模块设计/守护进程控制面与CLI.md) | `wmc` CLI 自动拉起后台，独立完成项目/权限/隧道控制、`logs -f` 实时耗时监控及本地主控 MCP 桥接 |
+| **`M1`** | 实现项目真实路径沙箱、四档权限守卫、自托管 OAuth 2.1 与密钥鉴权、远端编程 MCP（10 工具）及 CF Tunnel 托管 | 已完成 | `M0` | [项目沙箱与权限鉴权.md](file:///d:/project/web-mcp-coder/docs/模块设计/项目沙箱与权限鉴权.md)<br>[远端编程MCP与公网隧道.md](file:///d:/project/web-mcp-coder/docs/模块设计/远端编程MCP与公网隧道.md) | 沙箱防越界、四档权限、`edit_file` 与鉴权核心单测全绿；远端编程端口可经 CF Tunnel 暴露并记录毫秒耗时审计日志 |
+| **`M2`** | 实现内部控制端口（REST + WebSocket 日志流）、后台守护自拉起与 `wmc` CLI 全套命令（含 `mcp-local` 桥接） | 进行中 | `M1` | [守护进程控制面与CLI.md](file:///d:/project/web-mcp-coder/docs/模块设计/守护进程控制面与CLI.md) | `wmc` CLI 自动拉起后台，独立完成项目/权限/隧道控制、`logs -f` 实时耗时监控及本地主控 MCP 桥接 |
 | **`M3`** | 实现插件宿主内核与内置插件 `webmcp-subagent`（原生干净浏览器登录、多标签会话池、`session_id` 复用、Gemini 网页版自动点允许运行与改动归集） | 未开始 | `M2` | [插件宿主内核.md](file:///d:/project/web-mcp-coder/docs/模块设计/插件宿主内核.md)<br>[网页子代理插件.md](file:///d:/project/web-mcp-coder/docs/模块设计/网页子代理插件.md) | 插件注册与会话池并发/回收单测通过；可通过 CLI 与本地主控 MCP 调度子代理并续接会话 |
 | **`M4`** | 按 Magpie 风格落地桌面工作台前端（设计令牌、组件库、五大视图与 Diff 抽屉）及 Tauri v2 原生壳 | 未开始 | `M2`、`M3` | [桌面工作台前端.md](file:///d:/project/web-mcp-coder/docs/模块设计/桌面工作台前端.md)<br>[Tauri桌面外壳.md](file:///d:/project/web-mcp-coder/docs/模块设计/Tauri桌面外壳.md) | 桌面端与 CLI 状态实时同步；在本机本地服务完成五大页面交互走查与图文截图验收；Tauri 壳代码静态规范通过 |
 
