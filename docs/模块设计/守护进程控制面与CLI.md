@@ -2,8 +2,8 @@
 
 > 模块定位：承载仅绑定回环地址的内部控制端口（REST API + WebSocket 实时事件中心 + 本地主控 MCP）、守护进程统一装配启动入口以及 `wmc` 命令行工具（含后台自拉起与本地主控 MCP Stdio 桥接）  
 > 对应代码：`packages/daemon/src/server/internal-server.ts`、`packages/daemon/src/server/ws-hub.ts`、`packages/daemon/src/server/routes/`、`packages/daemon/src/local-mcp/`、`packages/daemon/src/runtime/`、`packages/daemon/src/bin.ts`、`packages/cli/`  
-> 所属 M 里程碑：[M2](file:///d:/project/web-mcp-coder/docs/roadmap.md#里程碑总览)  
-> 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](file:///d:/project/web-mcp-coder/docs/架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer) · [架构设计 · 第 5 层 交互表现层](file:///d:/project/web-mcp-coder/docs/架构设计.md#25-第-5-层交互表现层presentation-layerdesktop--cli)  
+> 所属 M 里程碑：[M2](../roadmap.md#里程碑总览)  
+> 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](../架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer) · [架构设计 · 第 5 层 交互表现层](../架构设计.md#25-第-5-层交互表现层presentation-layerdesktop--cli)  
 > 当前状态：已完成  
 > 最近更新时间：2026-12-08
 
@@ -33,7 +33,7 @@
    - **Stdio 桥接器（`mcp-bridge/stdio-bridge.ts`）**：`wmc mcp-local` 从 `stdin` 逐行读取 JSON-RPC 转发到 `POST /local-mcp`，同时兼容 `application/json`、`text/event-stream` 流式事件与 `202` 通知响应，将结果按行写回 `stdout`。
 
 ### 明确边界（不负责的内容）
-- 不承担公网 OAuth 2.1 授权页、远端编程 10 工具实现或 `cloudflared` 日志解析细节（由 `M1` [项目沙箱与权限鉴权.md](file:///d:/project/web-mcp-coder/docs/模块设计/项目沙箱与权限鉴权.md) 与 [远端编程MCP与公网隧道.md](file:///d:/project/web-mcp-coder/docs/模块设计/远端编程MCP与公网隧道.md) 负责）。
+- 不承担公网 OAuth 2.1 授权页、远端编程 10 工具实现或 `cloudflared` 日志解析细节（由 `M1` [项目沙箱与权限鉴权.md](./项目沙箱与权限鉴权.md) 与 [远端编程MCP与公网隧道.md](./远端编程MCP与公网隧道.md) 负责）。
 - 不承担受控浏览器自动化与网页子代理会话池内部实现（由 `M3` 插件层负责，CLI 仅通过 `/api/plugins/webmcp-subagent/actions/*` 分发）。
 - 不承担桌面工作台视觉界面与 Tauri 原生系统托盘外壳（由 `M4` 负责）。
 

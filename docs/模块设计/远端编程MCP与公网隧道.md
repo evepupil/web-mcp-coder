@@ -2,8 +2,8 @@
 
 > 模块定位：承载远端编程 MCP 工具装配与 Streamable HTTP 接入、物理隔离的远端编程公开端口（`PublicServer`）以及 Cloudflare Tunnel（`cloudflared`）子进程托管器  
 > 对应代码：`packages/daemon/src/coding-mcp/`、`packages/daemon/src/tunnel/`、`packages/daemon/src/server/public-server.ts`  
-> 所属 M 里程碑：[M1](file:///d:/project/web-mcp-coder/docs/roadmap.md#里程碑总览)  
-> 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](file:///d:/project/web-mcp-coder/docs/架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer)  
+> 所属 M 里程碑：[M1](../roadmap.md#里程碑总览)  
+> 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](../架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer)  
 > 当前状态：已完成  
 > 最近更新时间：2026-12-07
 
