@@ -1,0 +1,155 @@
+# Tauri 桌面外壳
+
+> 模块定位：承载 `@wmc/web-ui` 桌面工作台的 Tauri v2 原生薄外壳，提供守护进程探活与脱离终端自拉起、本机控制 Token 注入、系统托盘常驻、关闭最小化到托盘以及操作系统原生目录选择器  
+> 对应代码：`packages/desktop/`（`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`src-tauri/capabilities/default.json`、`src-tauri/src/`）  
+> 所属 M 里程碑：[M4](file:///d:/project/web-mcp-coder/docs/roadmap.md#里程碑总览)  
+> 对应架构分层：[架构设计 · 第 5 层 交互表现层](file:///d:/project/web-mcp-coder/docs/架构设计.md#25-第-5-层交互表现层presentation-layerdesktop--cli)  
+> 关联前端设计：[前端设计.md](file:///d:/project/web-mcp-coder/docs/前端设计.md)  
+> 当前状态：已完成  
+> 最近更新时间：2026-12-07
+
+---
+
+## 1. 职责与边界
+
+本模块作为 `@wmc/desktop` 位于最外层交互表现层，以极薄的 Rust 原生壳托管基于 WebView2 / 系统 WebView 的 `@wmc/web-ui` 工作台界面，补齐浏览器沙箱无法直接提供的操作系统集成能力，并确保桌面客户端启动即可自动连通本机常驻守护进程。
+
+### 负责范围
+1. **桌面窗口与安全策略配置（`tauri.conf.json`、`capabilities/default.json`）**：
+   - 对齐 [前端设计.md](file:///d:/project/web-mcp-coder/docs/前端设计.md) 的桌面骨架规格：默认主窗口 `1280 × 820`，最小尺寸 `920 × 620`，居中可调整。
+   - 配置严格 CSP，仅放行自身资源与回环地址（`127.0.0.1` / `localhost`）的 HTTP 与 WebSocket 连接，阻断外部远程脚本注入。
+   - 最小化声明 Tauri v2 Capability 权限，仅授予 `main` 窗口核心窗口控制与系统对话框权限。
+2. **守护进程探测与脱离终端自拉起（`src-tauri/src/daemon_bridge.rs`）**：
+   - 解析本机数据目录（优先 `WMC_HOME` 环境变量，默认 `~/.web-mcp-coder`），读取 `daemon.json` 与 `daemon.token`。
+   - 对 `127.0.0.1:<internalPort>`（默认 `17880`）发起 `600ms` 短超时 TCP 探活。
+   - 若守护进程未运行，定位入口脚本（优先 `WMC_DAEMON_BIN`，否则沿工作区及可执行文件祖先目录查找 `packages/daemon/dist/bin.js`），以无控制台窗口且独立进程组的方式（Windows 下使用 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`）后台拉起 `node <daemon_bin>`，随后以 `150ms` 间隔轮询 TCP 最长 `5` 秒直到就绪。
+3. **系统托盘与关闭隐藏常驻（`src-tauri/src/tray.rs`）**：
+   - 创建系统托盘图标与右键菜单（`显示工作台`、`隐藏窗口`、`退出客户端`）；未打包图标资源时自动回落至 `16×16` 翠青绿（`#059669`）内存图标，避免启动报错。
+   - 左键单击托盘图标直接还原、显示并聚焦 `main` 窗口。
+   - 拦截 `main` 窗口的 `CloseRequested` 事件，改为隐藏到系统托盘，确保关闭窗口不会中断后台守护进程、公网隧道与 MCP 调用；点击 `退出客户端` 仅退出桌面外壳进程，后台守护进程继续独立运行。
+4. **前端 IPC 命令桥接（`src-tauri/src/commands.rs`）**：
+   - 暴露 `get_daemon_connection` 异步命令：在阻塞线程池执行探活与自拉起，返回 `baseUrl`、`wsUrl`、`token`、`internalPort`、`pid` 给 `@wmc/web-ui`。
+   - 暴露 `pick_directory` 异步命令：通过 `tauri-plugin-dialog` 唤起系统原生目录选择弹窗，将选中路径转为字符串返回（取消选择返回 `null`）。
+
+### 明确边界（不负责的内容）
+- 不直接访问 SQLite、不实现项目沙箱/权限校验、不托管 `cloudflared` 隧道或浏览器子代理（所有业务状态统一收口在 `@wmc/daemon` 进程中）。
+- 不承载工作台页面布局、设计令牌与业务组件（由同里程碑的 `@wmc/web-ui` 与 [桌面工作台前端.md](file:///d:/project/web-mcp-coder/docs/模块设计/桌面工作台前端.md) 负责）。
+- 不拦截或强制关闭后台守护进程；用户需要彻底停止守护进程时，通过工作台设置接口（`POST /api/daemon/shutdown`）或 `wmc daemon stop` 显式执行。
+
+---
+
+## 2. 结构与数据流
+
+### 2.1 桌面壳启动与 IPC 交互数据流
+
+```mermaid
+flowchart LR
+    User["桌面用户"]
+    WebUI["@wmc/web-ui<br/>(WebView 主窗口 main)"]
+
+    subgraph DesktopShell["packages/desktop/src-tauri (Tauri v2 Rust 外壳)"]
+        Entry["main.rs -> lib.rs<br/>Builder 装配 + 窗口事件钩子"]
+        Tray["tray.rs<br/>系统托盘菜单 + 关闭最小化"]
+        Commands["commands.rs<br/>get_daemon_connection / pick_directory"]
+        Bridge["daemon_bridge.rs<br/>WMC_HOME 解析 + TCP 探活 + detached 自拉起"]
+        Dialog["tauri-plugin-dialog<br/>系统原生目录选择器"]
+    end
+
+    HomeDir["~/.web-mcp-coder/<br/>daemon.json + daemon.token"]
+    Daemon["@wmc/daemon 独立后台进程<br/>127.0.0.1:17880 (REST + WS)"]
+
+    User -->|"点击托盘 / 关闭窗口"| Tray
+    Tray -->|"show / hide / exit"| Entry
+    WebUI -->|"invoke('get_daemon_connection')"| Commands
+    WebUI -->|"invoke('pick_directory')"| Commands
+    Commands -->|"spawn_blocking"| Bridge
+    Commands --> Dialog
+    Bridge -->|"读取端口与密钥"| HomeDir
+    Bridge -->|"TCP 600ms 探活"| Daemon
+    Bridge -.->|"未运行时 detached 拉起 node bin.js"| Daemon
+    WebUI <-->|"HTTP REST + WebSocket (携带 X-Wmc-Token)"| Daemon
+```
+
+### 2.2 文件目录拆分
+
+```text
+packages/desktop/
+├── package.json                           # @wmc/desktop 包声明与独立 tauri:* / tauri:clippy 脚本
+└── src-tauri/
+    ├── Cargo.toml                         # Rust 2021 依赖清单与 web_mcp_coder_desktop_lib 库声明
+    ├── build.rs                           # Tauri v2 构建期元数据生成入口
+    ├── tauri.conf.json                    # 窗口规格 (1280x820 / min 920x620)、前端路径与回环 CSP
+    ├── capabilities/
+    │   └── default.json                   # main 窗口最小权限集 (core window + dialog)
+    └── src/
+        ├── main.rs                        # 桌面二进制极简入口（Windows release 隐藏控制台）
+        ├── lib.rs                         # 模块导出、插件注册、托盘与关闭事件挂载、IPC Handler
+        ├── daemon_bridge.rs               # 守护进程路径解析、TCP 探活、脱离终端自拉起与连接信息构造
+        ├── tray.rs                        # 系统托盘构建、兜底图标、菜单交互与关闭隐藏逻辑
+        └── commands.rs                    # get_daemon_connection 与 pick_directory 异步命令
+```
+
+### 2.3 Tauri IPC 命令契约
+
+| 命令名 | 入参 | 返回 JSON 结构（`camelCase`） | 说明 |
+| :--- | :--- | :--- | :--- |
+| `get_daemon_connection` | 无 | `{ baseUrl: string, wsUrl: string, token: string, internalPort: number, pid: number \| null }` | 探活并在必要时自拉起本地守护进程，返回内部控制端口连接地址与鉴权密钥 |
+| `pick_directory` | 无 | `string \| null` | 打开操作系统原生目录选择器，选中后返回物理路径字符串，用户取消返回 `null` |
+
+---
+
+## 3. 关键决策
+
+1. **脚本命名与 Monorepo 根 `pnpm build` 解耦**
+   - 根仓库 `pnpm build` 通过 `pnpm -r --if-present build` 遍历所有子包。为确保未安装 Rust / Cargo 工具链的机器仍能顺畅跑通全仓 TypeScript 构建与前端门禁，`packages/desktop/package.json` 刻意将原生编译与检查脚本命名为 `tauri:dev`、`tauri:build`、`tauri:clippy`，不声明会触发 Cargo 编译的 `build` 脚本。
+2. **全链路禁绝 `unwrap()` / `expect()`，错误统一转为可读中文 `Result<T, String>`**
+   - 在 `lib.rs` 与 `main.rs` 顶部显式开启 `#![deny(clippy::unwrap_used)]` 与 `#![deny(clippy::expect_used)]`，配合 `cargo clippy --all-targets -- -D warnings`，从编译期杜绝因配置缺失、目录异常或通道中断引发的桌面壳崩溃。
+3. **阻塞探测与原生弹窗异步卸载，避免卡住主线程与运行时工作线程**
+   - `get_daemon_connection` 内部的 TCP 探活与 5 秒轮询以及 `pick_directory` 等待系统弹窗回传通道，全部放入 `tauri::async_runtime::spawn_blocking` 执行，防止 WebView 渲染或异步调度线程发生阻塞。
+4. **轻量依赖与内存兜底托盘图标**
+   - `Cargo.toml` 仅引入 `tauri`（启用 `tray-icon`）、`tauri-plugin-dialog`、`serde`、`serde_json` 与 `dirs` 五个基础 crate，保持编译体积与常驻内存精简。
+   - `tray.rs` 优先读取打包后的默认窗口图标；在尚未放入 `.ico` / `.png` 图标资源的开发阶段，使用 `Image::new_owned` 生成 `16×16` 翠青绿图标兜底，保证托盘功能随时可运行。
+5. **关闭窗口隐藏托盘与守护进程生命周期解耦**
+   - 桌面壳作为控制面板，仅在点击窗口右上角关闭时隐藏至托盘；即使通过托盘菜单选择 `退出客户端`，已以独立进程组运行的 `@wmc/daemon` 仍继续为公网 MCP 与 `wmc` CLI 提供服务，下次打开桌面客户端即可无缝重连。
+
+---
+
+## 4. 当前实现
+
+- **包配置与 Tauri v2 工程骨架**：已完成 `packages/desktop/package.json`、`src-tauri/Cargo.toml`、`src-tauri/build.rs`、`src-tauri/tauri.conf.json`、`src-tauri/capabilities/default.json`。
+- **守护进程桥接（`daemon_bridge.rs`）**：已完成 `WMC_HOME` 解析、`daemon.json` / `daemon.token` 读取、`127.0.0.1:<port>` 600ms TCP 探活、工作区及环境变量入口脚本定位、Windows 无窗口脱离进程拉起与 5 秒轮询就绪。
+- **系统托盘与窗口行为（`tray.rs`）**：已完成三项中文菜单、左键单击唤起聚焦主窗口、关闭请求拦截隐藏至托盘及兜底图标生成。
+- **IPC 命令与装配（`commands.rs`、`lib.rs`、`main.rs`）**：已完成 `get_daemon_connection` 与 `pick_directory` 两个异步命令注册及无 `unwrap`/`expect` 启动错误处理。
+
+---
+
+## 5. 验证方式
+
+1. **Monorepo 静态格式与门禁兼容性检查**：
+   - 运行 `pnpm gate`（`pnpm build && pnpm lint && pnpm test`），验证根 `pnpm build` 不会因未安装 Cargo 而失败，同时 `biome check .` 对 `packages/desktop/package.json`、`tauri.conf.json` 与 `capabilities/default.json` 校验通过。
+2. **Rust / Tauri 编译与严格 Clippy 门禁（需具备 Rust 工具链与系统 WebView 依赖环境）**：
+   - 在已安装 `rustc`、`cargo`（及对应平台 WebView 构建依赖）的环境中先执行前端构建产出 `packages/web-ui/dist`，再执行：
+     ```bash
+     pnpm --filter @wmc/desktop tauri:clippy
+     pnpm --filter @wmc/desktop tauri:build
+     ```
+   - 确认零警告通过 `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`，且 `unwrap_used` / `expect_used` 约束生效。
+3. **桌面交互联调清单（编译出桌面可执行文件后执行）**：
+   - 在守护进程未启动状态下启动桌面客户端，确认自动后台拉起 `@wmc/daemon` 且工作台正常展示数据、无黑色命令行窗口闪现。
+   - 点击主窗口关闭按钮，确认窗口隐藏至系统托盘且 `wmc daemon status` 仍在线；左键单击托盘图标重新唤起窗口。
+   - 在「项目与权限」页面触发添加项目目录选择，验证原生目录弹窗正常返回所选路径，取消时安全返回 `null`。
+
+---
+
+## 6. 待扩展项
+
+- **多平台应用图标资产补齐**：在 `src-tauri/icons/` 下补充 `.ico`、`.icns` 与多分辨率 `.png` 图标并在 `tauri.conf.json` 的 `bundle.icon` 中引用，供正式安装包与任务栏显示。
+- **单实例互斥保护（`tauri-plugin-single-instance`）**：后续接入单实例插件，防止用户重复双击启动多个桌面窗口，并在二次启动时自动唤起已有托盘窗口。
+- **系统剪贴板与外部链接打开原生命令**：按需接入 `tauri-plugin-opener` 与剪贴板能力，统一处理外部文档与公网地址打开体验。
+- **开机自启动选项**：接入 `tauri-plugin-autostart`，与工作台「设置」页开关联动。
+
+---
+
+## 7. 改动历史
+
+- `2026-12-07`：初始化 `M4` Tauri v2 原生桌面壳工程配置、守护进程桥接（`daemon_bridge.rs`）、系统托盘常驻（`tray.rs`）、IPC 命令（`commands.rs`）及本模块设计归档文档。
