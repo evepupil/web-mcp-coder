@@ -1,0 +1,38 @@
+export {
+  type ActivityLogQueryResult,
+  buildDaemonConnectionInfo,
+  checkDaemonHealth,
+  type ClearLogsResponse,
+  type CliWmcPaths,
+  type CloseSessionResponse,
+  DaemonApiClient,
+  type DaemonConnectionInfo,
+  type EnsureDaemonOptions,
+  ensureDaemonRunning,
+  extractDaemonRuntimeInfo,
+  probeRunningDaemon,
+  type PublicAuthResponse,
+  readDaemonInfoFile,
+  readDaemonTokenFile,
+  type RemoveProjectResponse,
+  resolveCliWmcPaths,
+  resolveDaemonBinPath,
+  type SessionQueryFilter,
+  type ShutdownResponse,
+  type TunnelAccessEndpoints,
+  type TunnelConfigPatch,
+  type TunnelOverviewResponse,
+  type UpdatePluginInput,
+} from './client/index.js';
+export { createCliProgram } from './commands/index.js';
+export {
+  formatDurationMs,
+  formatKeyValue,
+  formatLogLine,
+  formatPermissions,
+  formatTable,
+  printJsonOrText,
+  sanitizeSingleLine,
+  truncateText,
+} from './formatters/output.js';
+export { runLocalMcpStdioBridge } from './mcp-bridge/stdio-bridge.js';

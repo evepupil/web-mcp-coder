@@ -1,0 +1,88 @@
+import { Server as HttpServer } from 'node:http';
+import { type ServerType, serve } from '@hono/node-server';
+import type { PluginMcpToolDefinition, PluginRuntimeContext } from '@wmc/plugin-sdk';
+import { WmcError } from '@wmc/shared';
+import type { Hono } from 'hono';
+import type { PluginHost } from '../plugins/index.js';
+
+export interface ListeningServerHandle {
+  readonly server: ServerType;
+  readonly port: number;
+}
+
+/**
+ * 启动 Hono Node HTTP 服务并等待端口绑定完成，支持 port=0 场景返回系统实际分配端口。
+ */
+export function listenHonoServer(
+  app: Hono,
+  hostname: string,
+  port: number,
+): Promise<ListeningServerHandle> {
+  return new Promise<ListeningServerHandle>((resolve, reject) => {
+    let settled = false;
+
+    const server = serve(
+      {
+        fetch: app.fetch,
+        hostname,
+        port,
+      },
+      (info) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        resolve({ server, port: info.port });
+      },
+    );
+
+    server.once('error', (error: Error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(error);
+    });
+  });
+}
+
+/**
+ * 优雅关闭 HTTP 服务并立即回收空闲 Keep-Alive 连接，避免停机过程被长连接拖慢。
+ */
+export function closeNodeServer(server: ServerType): Promise<void> {
+  return new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+    if (server instanceof HttpServer) {
+      server.closeIdleConnections();
+    }
+  });
+}
+
+/**
+ * 将插件宿主中已启用的远端 MCP 工具绑定到各自所属插件的运行时上下文，供 PublicServer 挂载。
+ */
+export function bindRemotePluginTools(pluginHost: PluginHost): {
+  readonly getExtraRemoteTools: () => readonly PluginMcpToolDefinition[];
+  readonly getPluginContext: () => PluginRuntimeContext;
+} {
+  return {
+    getExtraRemoteTools: () =>
+      pluginHost.getRemoteMcpTools().map(({ pluginId, tool }) => ({
+        ...tool,
+        handler: (args) => tool.handler(args, pluginHost.getPluginContext(pluginId)),
+      })),
+    getPluginContext: () => {
+      const firstRemote = pluginHost.getRemoteMcpTools()[0];
+      if (firstRemote !== undefined) {
+        return pluginHost.getPluginContext(firstRemote.pluginId);
+      }
+      const firstSummary = pluginHost.listSummaries()[0];
+      if (firstSummary !== undefined) {
+        return pluginHost.getPluginContext(firstSummary.id);
+      }
+      throw new WmcError('PLUGIN_ERROR', '当前没有可用的已注册插件上下文');
+    },
+  };
+}
