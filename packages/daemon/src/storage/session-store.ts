@@ -1,0 +1,237 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+  PluginSessionFilter,
+  PluginSessionPatch,
+  PluginSessionStorePort,
+} from '@wmc/plugin-sdk';
+import {
+  type SubagentSession,
+  SubagentSessionSchema,
+  type SubagentSessionStatus,
+} from '@wmc/shared';
+import {
+  type SqlParam,
+  isSqlRecord,
+  readSqlNullableString,
+  readSqlNumber,
+  readSqlString,
+} from './sqlite-row.js';
+
+const SESSION_COLUMNS = `
+  session_id, provider, project_alias, conversation_url, title,
+  status, turn_count, created_at, last_active_at, last_error
+`;
+
+const DEFAULT_STALE_RUNNING_ERROR = '守护进程重启导致运行中会话中断';
+
+export interface CreateSessionInput {
+  sessionId?: string | undefined;
+  provider: string;
+  projectAlias: string;
+  conversationUrl?: string | null | undefined;
+  title?: string | undefined;
+  status?: SubagentSessionStatus | undefined;
+  turnCount?: number | undefined;
+  createdAt?: string | undefined;
+  lastActiveAt?: string | undefined;
+  lastError?: string | null | undefined;
+}
+
+export interface SessionUpdatePatch extends PluginSessionPatch {
+  incrementTurnCount?: number | undefined;
+}
+
+function toSessionStatus(value: string): SubagentSessionStatus {
+  switch (value) {
+    case 'idle':
+    case 'running':
+    case 'closed':
+    case 'error':
+      return value;
+    default:
+      return 'error';
+  }
+}
+
+function mapSessionRow(raw: unknown): SubagentSession | null {
+  if (!isSqlRecord(raw)) {
+    return null;
+  }
+  return {
+    sessionId: readSqlString(raw, 'session_id'),
+    provider: readSqlString(raw, 'provider'),
+    projectAlias: readSqlString(raw, 'project_alias'),
+    conversationUrl: readSqlNullableString(raw, 'conversation_url'),
+    title: readSqlString(raw, 'title'),
+    status: toSessionStatus(readSqlString(raw, 'status')),
+    turnCount: readSqlNumber(raw, 'turn_count'),
+    createdAt: readSqlString(raw, 'created_at'),
+    lastActiveAt: readSqlString(raw, 'last_active_at'),
+    lastError: readSqlNullableString(raw, 'last_error'),
+  };
+}
+
+export class SessionStore implements PluginSessionStorePort {
+  private readonly db: DatabaseSync;
+
+  public constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+
+  public async list(filter?: PluginSessionFilter): Promise<SubagentSession[]> {
+    const conditions: string[] = [];
+    const params: SqlParam[] = [];
+
+    if (filter?.provider !== undefined) {
+      conditions.push('provider = ?');
+      params.push(filter.provider);
+    }
+    if (filter?.projectAlias !== undefined) {
+      conditions.push('project_alias = ?');
+      params.push(filter.projectAlias);
+    }
+    if (filter?.status !== undefined) {
+      conditions.push('status = ?');
+      params.push(filter.status);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rows: unknown[] = this.db
+      .prepare(
+        `SELECT ${SESSION_COLUMNS}
+         FROM subagent_sessions
+         ${whereClause}
+         ORDER BY last_active_at DESC, rowid DESC`,
+      )
+      .all(...params);
+
+    const sessions: SubagentSession[] = [];
+    for (const row of rows) {
+      const mapped = mapSessionRow(row);
+      if (mapped !== null) {
+        sessions.push(mapped);
+      }
+    }
+    return sessions;
+  }
+
+  public async get(sessionId: string): Promise<SubagentSession | null> {
+    const row: unknown = this.db
+      .prepare(
+        `SELECT ${SESSION_COLUMNS}
+         FROM subagent_sessions
+         WHERE session_id = ?`,
+      )
+      .get(sessionId);
+    return mapSessionRow(row);
+  }
+
+  public async create(input: CreateSessionInput): Promise<SubagentSession> {
+    const nowIso = new Date().toISOString();
+    const createdAt = input.createdAt ?? nowIso;
+    const session = SubagentSessionSchema.parse({
+      sessionId: input.sessionId?.trim() || `sess_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      provider: input.provider,
+      projectAlias: input.projectAlias,
+      conversationUrl: input.conversationUrl ?? null,
+      title: input.title ?? '',
+      status: input.status ?? 'idle',
+      turnCount: input.turnCount ?? 0,
+      createdAt,
+      lastActiveAt: input.lastActiveAt ?? createdAt,
+      lastError: input.lastError ?? null,
+    });
+
+    this.db
+      .prepare(
+        `INSERT INTO subagent_sessions (
+           session_id, provider, project_alias, conversation_url, title,
+           status, turn_count, created_at, last_active_at, last_error
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        session.sessionId,
+        session.provider,
+        session.projectAlias,
+        session.conversationUrl,
+        session.title,
+        session.status,
+        session.turnCount,
+        session.createdAt,
+        session.lastActiveAt,
+        session.lastError,
+      );
+
+    return session;
+  }
+
+  public async update(
+    sessionId: string,
+    patch: SessionUpdatePatch,
+  ): Promise<SubagentSession | null> {
+    const assignments: string[] = [];
+    const params: SqlParam[] = [];
+
+    if (patch.conversationUrl !== undefined) {
+      assignments.push('conversation_url = ?');
+      params.push(patch.conversationUrl);
+    }
+    if (patch.title !== undefined) {
+      assignments.push('title = ?');
+      params.push(patch.title);
+    }
+    if (patch.status !== undefined) {
+      assignments.push('status = ?');
+      params.push(patch.status);
+    }
+    if (patch.turnCount !== undefined) {
+      assignments.push('turn_count = ?');
+      params.push(patch.turnCount);
+    } else if (patch.incrementTurnCount !== undefined) {
+      assignments.push('turn_count = turn_count + ?');
+      params.push(patch.incrementTurnCount);
+    }
+    if (patch.lastError !== undefined) {
+      assignments.push('last_error = ?');
+      params.push(patch.lastError);
+    }
+
+    const lastActiveAt = patch.lastActiveAt ?? new Date().toISOString();
+    assignments.push('last_active_at = ?');
+    params.push(lastActiveAt);
+
+    const result = this.db
+      .prepare(
+        `UPDATE subagent_sessions
+         SET ${assignments.join(', ')}
+         WHERE session_id = ?`,
+      )
+      .run(...params, sessionId);
+
+    if (Number(result.changes) === 0) {
+      return null;
+    }
+
+    return this.get(sessionId);
+  }
+
+  public async delete(sessionId: string): Promise<boolean> {
+    const result = this.db
+      .prepare('DELETE FROM subagent_sessions WHERE session_id = ?')
+      .run(sessionId);
+    return Number(result.changes) > 0;
+  }
+
+  public async markStaleRunningAsError(reason = DEFAULT_STALE_RUNNING_ERROR): Promise<number> {
+    const nowIso = new Date().toISOString();
+    const result = this.db
+      .prepare(
+        `UPDATE subagent_sessions
+         SET status = 'error', last_error = ?, last_active_at = ?
+         WHERE status = 'running'`,
+      )
+      .run(reason, nowIso);
+    return Number(result.changes);
+  }
+}

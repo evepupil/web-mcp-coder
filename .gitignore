@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+packages/desktop/src-tauri/target/
+packages/desktop/src-tauri/gen/
+.wmc-test-tmp/

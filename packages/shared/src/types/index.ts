@@ -1,0 +1,107 @@
+import type { z } from 'zod';
+import type {
+  ActivityLogEntrySchema,
+  ActivityLogFilterSchema,
+  AppConfigSchema,
+  CreateActivityLogInputSchema,
+  CreateProjectInputSchema,
+  DaemonRuntimeInfoSchema,
+  DaemonWsEventSchema,
+  LoggingConfigSchema,
+  OverviewHourlyBucketSchema,
+  OverviewProjectBreakdownSchema,
+  OverviewStatsSchema,
+  OverviewTimeRangeSchema,
+  OverviewToolRankingSchema,
+  PermissionScopeSchema,
+  PluginPanelActionSchema,
+  PluginPanelActionVariantSchema,
+  PluginPanelControlSchema,
+  PluginPanelMetricSchema,
+  PluginPanelMetricToneSchema,
+  PluginPanelSegmentedControlSchema,
+  PluginPanelSegmentedOptionSchema,
+  PluginPanelSnapshotSchema,
+  PluginPanelTableCellSchema,
+  PluginPanelTableColumnSchema,
+  PluginPanelTableSchema,
+  PluginPanelTextControlSchema,
+  PluginPanelToggleControlSchema,
+  PluginStateEntrySchema,
+  PluginSummarySchema,
+  ProjectAliasSchema,
+  ProjectConfigSchema,
+  ProjectPermissionsSchema,
+  PublicAuthConfigSchema,
+  SubagentConfigSchema,
+  SubagentProviderStatusSchema,
+  SubagentRunInputSchema,
+  SubagentRunResultSchema,
+  SubagentSessionSchema,
+  SubagentSessionStatusSchema,
+  SubagentToolChangeSchema,
+  SubagentWindowModeSchema,
+  ToolCallStatusSchema,
+  ToolSourceSchema,
+  TunnelConfigSchema,
+  TunnelModeSchema,
+  TunnelRuntimeStatusSchema,
+  TunnelStateSchema,
+  UpdateProjectInputSchema,
+} from '../schemas/index.js';
+
+export type PermissionScope = z.infer<typeof PermissionScopeSchema>;
+export type ProjectPermissions = z.infer<typeof ProjectPermissionsSchema>;
+export type ProjectAlias = z.infer<typeof ProjectAliasSchema>;
+export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
+export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
+export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
+
+export type TunnelMode = z.infer<typeof TunnelModeSchema>;
+export type TunnelState = z.infer<typeof TunnelStateSchema>;
+export type TunnelConfig = z.infer<typeof TunnelConfigSchema>;
+export type TunnelRuntimeStatus = z.infer<typeof TunnelRuntimeStatusSchema>;
+
+export type PublicAuthConfig = z.infer<typeof PublicAuthConfigSchema>;
+
+export type ToolSource = z.infer<typeof ToolSourceSchema>;
+export type ToolCallStatus = z.infer<typeof ToolCallStatusSchema>;
+export type ActivityLogEntry = z.infer<typeof ActivityLogEntrySchema>;
+export type CreateActivityLogInput = z.infer<typeof CreateActivityLogInputSchema>;
+export type ActivityLogFilter = z.infer<typeof ActivityLogFilterSchema>;
+export type OverviewTimeRange = z.infer<typeof OverviewTimeRangeSchema>;
+export type OverviewHourlyBucket = z.infer<typeof OverviewHourlyBucketSchema>;
+export type OverviewProjectBreakdown = z.infer<typeof OverviewProjectBreakdownSchema>;
+export type OverviewToolRanking = z.infer<typeof OverviewToolRankingSchema>;
+export type OverviewStats = z.infer<typeof OverviewStatsSchema>;
+
+export type SubagentWindowMode = z.infer<typeof SubagentWindowModeSchema>;
+export type SubagentSessionStatus = z.infer<typeof SubagentSessionStatusSchema>;
+export type SubagentProviderStatus = z.infer<typeof SubagentProviderStatusSchema>;
+export type SubagentSession = z.infer<typeof SubagentSessionSchema>;
+export type SubagentConfig = z.infer<typeof SubagentConfigSchema>;
+export type SubagentRunInput = z.infer<typeof SubagentRunInputSchema>;
+export type SubagentToolChange = z.infer<typeof SubagentToolChangeSchema>;
+export type SubagentRunResult = z.infer<typeof SubagentRunResultSchema>;
+
+export type PluginPanelMetricTone = z.infer<typeof PluginPanelMetricToneSchema>;
+export type PluginPanelMetric = z.infer<typeof PluginPanelMetricSchema>;
+export type PluginPanelToggleControl = z.infer<typeof PluginPanelToggleControlSchema>;
+export type PluginPanelSegmentedOption = z.infer<typeof PluginPanelSegmentedOptionSchema>;
+export type PluginPanelSegmentedControl = z.infer<typeof PluginPanelSegmentedControlSchema>;
+export type PluginPanelTextControl = z.infer<typeof PluginPanelTextControlSchema>;
+export type PluginPanelControl = z.infer<typeof PluginPanelControlSchema>;
+export type PluginPanelActionVariant = z.infer<typeof PluginPanelActionVariantSchema>;
+export type PluginPanelAction = z.infer<typeof PluginPanelActionSchema>;
+export type PluginPanelTableColumn = z.infer<typeof PluginPanelTableColumnSchema>;
+export type PluginPanelTableCell = z.infer<typeof PluginPanelTableCellSchema>;
+export type PluginPanelTable = z.infer<typeof PluginPanelTableSchema>;
+export type PluginPanelSnapshot = z.infer<typeof PluginPanelSnapshotSchema>;
+export type PluginSummary = z.infer<typeof PluginSummarySchema>;
+
+export type LoggingConfig = z.infer<typeof LoggingConfigSchema>;
+export type PluginStateEntry = z.infer<typeof PluginStateEntrySchema>;
+export type AppConfig = z.infer<typeof AppConfigSchema>;
+
+export type DaemonRuntimeInfo = z.infer<typeof DaemonRuntimeInfoSchema>;
+export type DaemonWsEvent = z.infer<typeof DaemonWsEventSchema>;
