@@ -1,0 +1,246 @@
+import { basename } from 'node:path';
+import type {
+  PluginActionHandler,
+  PluginPanelProvider,
+  PluginSessionFilter,
+} from '@wmc/plugin-sdk';
+import {
+  type PluginPanelMetric,
+  type PluginPanelSnapshot,
+  type PluginPanelTableCell,
+  SubagentRunInputSchema,
+  SubagentSessionStatusSchema,
+  WmcError,
+} from '@wmc/shared';
+import { WEBMCP_SUBAGENT_PLUGIN_ID } from '../constants.js';
+import { formatZodIssues } from '../sessions/helpers.js';
+import type { SubagentService } from '../sessions/subagent-service.js';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readOptionalString(
+  record: Record<string, unknown>,
+  ...keys: string[]
+): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
+function readOptionalBoolean(record: Record<string, unknown>, key: string): boolean | undefined {
+  const value = record[key];
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+/**
+ * 构建供桌面工作台渲染的声明式插件面板快照。
+ */
+export function createSubagentPanelProvider(service: SubagentService): PluginPanelProvider {
+  return async (): Promise<PluginPanelSnapshot> => {
+    const [config, providerStatuses, sessions] = await Promise.all([
+      service.getConfig(),
+      service.getProviderStatuses(),
+      service.listSessions(),
+    ]);
+
+    const primaryProvider =
+      providerStatuses.find((item) => item.id === config.defaultProvider) ?? providerStatuses[0];
+    const activeSessions = sessions.filter((item) => item.status !== 'closed');
+    const runningCount = sessions.filter((item) => item.status === 'running').length;
+
+    const browserPath = primaryProvider?.browserExecutable ?? null;
+    const browserLabel = browserPath !== null ? basename(browserPath) : '未检测到';
+
+    const loginMetric: PluginPanelMetric = {
+      label: primaryProvider?.displayName ?? 'Provider 登录',
+      value: primaryProvider?.loggedIn ? '已登录' : '未登录',
+      tone: primaryProvider?.loggedIn ? 'success' : 'warning',
+    };
+    if (primaryProvider?.lastCheckedAt !== null && primaryProvider?.lastCheckedAt !== undefined) {
+      loginMetric.subtext = primaryProvider.lastCheckedAt;
+    }
+
+    const sessionMetric: PluginPanelMetric = {
+      label: '活跃会话',
+      value: String(activeSessions.length),
+      tone: runningCount > 0 ? 'success' : 'default',
+    };
+    if (runningCount > 0) {
+      sessionMetric.subtext = `运行中 ${runningCount}`;
+    }
+
+    const modeMetric: PluginPanelMetric = {
+      label: '窗口模式',
+      value: config.windowMode === 'headless' ? '无头后台' : '有头可见',
+      tone: 'default',
+    };
+
+    const browserMetric: PluginPanelMetric = {
+      label: '本机浏览器',
+      value: browserLabel,
+      tone: browserPath !== null ? 'success' : 'danger',
+    };
+
+    const rows: Record<string, PluginPanelTableCell>[] = sessions.map((session) => ({
+      sessionId: session.sessionId,
+      projectAlias: session.projectAlias,
+      provider: session.provider,
+      title: session.title,
+      status: session.status,
+      turnCount: session.turnCount,
+      lastActiveAt: session.lastActiveAt,
+      conversationUrl: session.conversationUrl,
+    }));
+
+    return {
+      pluginId: WEBMCP_SUBAGENT_PLUGIN_ID,
+      metrics: [loginMetric, sessionMetric, modeMetric, browserMetric],
+      controls: [
+        {
+          type: 'segmented',
+          key: 'windowMode',
+          label: '窗口模式',
+          value: config.windowMode,
+          options: [
+            { value: 'headless', label: '无头后台' },
+            { value: 'headed', label: '有头可见' },
+          ],
+        },
+        {
+          type: 'toggle',
+          key: 'autoConfirmToolDialog',
+          label: '自动确认工具运行弹窗',
+          value: config.autoConfirmToolDialog,
+        },
+        {
+          type: 'text',
+          key: 'browserExecutablePath',
+          label: '浏览器可执行路径',
+          value: config.browserExecutablePath,
+          placeholder: '留空自动检测 Chrome / Edge',
+        },
+      ],
+      actions: [
+        {
+          id: 'login',
+          label: '登录初始化',
+          variant: 'primary',
+        },
+        {
+          id: 'provider_status',
+          label: '检测登录态',
+          variant: 'secondary',
+        },
+      ],
+      table: {
+        columns: [
+          { key: 'sessionId', label: '会话 ID', mono: true },
+          { key: 'projectAlias', label: '项目', mono: true },
+          { key: 'provider', label: 'Provider', mono: true },
+          { key: 'title', label: '标题' },
+          { key: 'status', label: '状态' },
+          { key: 'turnCount', label: '轮次', mono: true },
+          { key: 'lastActiveAt', label: '最近活跃', mono: true },
+        ],
+        rows,
+      },
+    };
+  };
+}
+
+/**
+ * 统一分发桌面工作台面板按钮与 CLI 子命令触发的插件动作请求。
+ */
+export function createSubagentActionHandler(service: SubagentService): PluginActionHandler {
+  return async (actionId, payload) => {
+    switch (actionId) {
+      case 'login': {
+        const provider = readOptionalString(payload, 'provider');
+        return await service.loginProvider(provider);
+      }
+      case 'run': {
+        const normalized: Record<string, unknown> = {
+          project: readOptionalString(payload, 'project', 'projectAlias'),
+          prompt: readOptionalString(payload, 'prompt'),
+        };
+        const provider = readOptionalString(payload, 'provider');
+        if (provider !== undefined) {
+          normalized.provider = provider;
+        }
+        const sessionId = readOptionalString(payload, 'sessionId', 'session');
+        if (sessionId !== undefined) {
+          normalized.sessionId = sessionId;
+        }
+        const windowMode = readOptionalString(payload, 'windowMode', 'window-mode');
+        if (windowMode !== undefined) {
+          normalized.windowMode = windowMode;
+        }
+
+        const parsed = SubagentRunInputSchema.safeParse(normalized);
+        if (!parsed.success) {
+          throw new WmcError(
+            'INVALID_ARGUMENT',
+            `run 参数无效: ${formatZodIssues(parsed.error.issues)}`,
+          );
+        }
+        return await service.runTask(parsed.data);
+      }
+      case 'list_sessions': {
+        const filter: PluginSessionFilter = {};
+        const projectAlias = readOptionalString(payload, 'projectAlias', 'project');
+        if (projectAlias !== undefined) {
+          filter.projectAlias = projectAlias;
+        }
+        const provider = readOptionalString(payload, 'provider');
+        if (provider !== undefined) {
+          filter.provider = provider;
+        }
+        const rawStatus = readOptionalString(payload, 'status');
+        if (rawStatus !== undefined) {
+          const parsedStatus = SubagentSessionStatusSchema.safeParse(rawStatus);
+          if (!parsedStatus.success) {
+            throw new WmcError('INVALID_ARGUMENT', `无效的会话状态筛选值: "${rawStatus}"。`);
+          }
+          filter.status = parsedStatus.data;
+        }
+        const sessions = await service.listSessions(filter);
+        return { sessions };
+      }
+      case 'close_session': {
+        const sessionId = readOptionalString(payload, 'sessionId', 'session');
+        if (sessionId === undefined) {
+          throw new WmcError('INVALID_ARGUMENT', '缺少必填参数 sessionId。');
+        }
+        const session = await service.closeSession(sessionId);
+        return { session };
+      }
+      case 'open_session_headed': {
+        const sessionId = readOptionalString(payload, 'sessionId', 'session');
+        if (sessionId === undefined) {
+          throw new WmcError('INVALID_ARGUMENT', '缺少必填参数 sessionId。');
+        }
+        return await service.openSessionHeaded(sessionId);
+      }
+      case 'provider_status': {
+        const verify = readOptionalBoolean(payload, 'verify');
+        const providers = await service.getProviderStatuses({
+          verifyLive: verify === true,
+        });
+        return { providers };
+      }
+      case 'update_settings': {
+        const patch = isPlainRecord(payload.settings) ? payload.settings : payload;
+        const settings = await service.updateSettings(patch);
+        return { settings };
+      }
+      default:
+        throw new WmcError('INVALID_ARGUMENT', `未知的子代理插件动作: "${actionId}"。`);
+    }
+  };
+}

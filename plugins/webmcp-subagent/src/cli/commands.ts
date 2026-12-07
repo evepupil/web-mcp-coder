@@ -1,0 +1,105 @@
+import type { PluginCliCommandDefinition } from '@wmc/plugin-sdk';
+import { GEMINI_WEB_PROVIDER_ID, WEBMCP_SUBAGENT_PLUGIN_ID } from '../constants.js';
+
+const ACTION_BASE = `/api/plugins/${WEBMCP_SUBAGENT_PLUGIN_ID}/actions`;
+
+/**
+ * 声明挂载到 `wmc` CLI 的 `subagent` 扩展命令元数据，供 CLI 动态绑定子命令并转发至守护进程插件动作端点。
+ */
+export function createSubagentCliCommand(): PluginCliCommandDefinition {
+  return {
+    name: 'subagent',
+    description: '管理并调度网页 AI 子代理（Gemini Web 等）',
+    subcommands: [
+      {
+        name: 'status',
+        description: '查看各网页 Provider 登录态与本机浏览器探测结果',
+        actionEndpoint: `${ACTION_BASE}/provider_status`,
+        method: 'POST',
+        options: [
+          {
+            flags: '--verify',
+            description: '拉起受控浏览器实时验证网页登录状态',
+            defaultValue: false,
+          },
+        ],
+      },
+      {
+        name: 'login',
+        description: '以无自动化标记的原生浏览器打开登录页并持久化登录态',
+        actionEndpoint: `${ACTION_BASE}/login`,
+        method: 'POST',
+        options: [
+          {
+            flags: '-p, --provider <provider>',
+            description: '目标网页 Provider ID',
+            defaultValue: GEMINI_WEB_PROVIDER_ID,
+          },
+        ],
+      },
+      {
+        name: 'run',
+        description: '向网页子代理派发任务或复用已有会话继续追问',
+        actionEndpoint: `${ACTION_BASE}/run`,
+        method: 'POST',
+        options: [
+          {
+            flags: '--project <alias>',
+            description: '目标项目别名',
+            required: true,
+          },
+          {
+            flags: '--prompt <text>',
+            description: '任务指令或追问内容',
+            required: true,
+          },
+          {
+            flags: '-p, --provider <provider>',
+            description: '网页 Provider ID',
+          },
+          {
+            flags: '-s, --session <sessionId>',
+            description: '已有会话 ID（传入则续接上下文）',
+          },
+          {
+            flags: '--window-mode <mode>',
+            description: '窗口模式（headless / headed）',
+          },
+        ],
+      },
+      {
+        name: 'sessions',
+        description: '列出已保存的网页子代理会话',
+        actionEndpoint: `${ACTION_BASE}/list_sessions`,
+        method: 'POST',
+        options: [
+          {
+            flags: '--project <alias>',
+            description: '按目标项目别名筛选',
+          },
+          {
+            flags: '-p, --provider <provider>',
+            description: '按 Provider ID 筛选',
+          },
+          {
+            flags: '--status <status>',
+            description: '按会话状态筛选（idle / running / closed / error）',
+          },
+        ],
+      },
+      {
+        name: 'close',
+        description: '关闭指定子代理会话并释放对应标签页',
+        actionEndpoint: `${ACTION_BASE}/close_session`,
+        method: 'POST',
+        options: [
+          {
+            flags: '-s, --session <sessionId>',
+            description: '待关闭的会话 ID',
+            required: true,
+          },
+        ],
+      },
+    ],
+  };
+}

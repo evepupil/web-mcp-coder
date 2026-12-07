@@ -1,0 +1,328 @@
+import { join } from 'node:path';
+import type { PluginRuntimeContext, PluginSessionFilter } from '@wmc/plugin-sdk';
+import {
+  DEFAULT_SUBAGENT_CONFIG,
+  type SubagentConfig,
+  SubagentConfigSchema,
+  type SubagentProviderStatus,
+  type SubagentRunInput,
+  SubagentRunInputSchema,
+  type SubagentRunResult,
+  type SubagentSession,
+  type SubagentWindowMode,
+  WmcError,
+} from '@wmc/shared';
+import {
+  type DetectedBrowser,
+  ManagedBrowserPool,
+  launchCleanLoginBrowser,
+  locateRealBrowser,
+} from '../browser/index.js';
+import { PROFILES_DIR_NAME, WEBMCP_SUBAGENT_PLUGIN_ID } from '../constants.js';
+import type { ProviderRegistry, WebProvider } from '../providers/index.js';
+import { formatZodIssues, hasPersistedBrowserProfile } from './helpers.js';
+import { SessionTaskQueue } from './session-pool.js';
+import { executeSubagentTurn, resolveOrCreateSession } from './task-runner.js';
+
+export interface SubagentServiceOptions {
+  readonly ctx: PluginRuntimeContext;
+  readonly providers: ProviderRegistry;
+  readonly browserPool?: ManagedBrowserPool | undefined;
+  readonly taskQueue?: SessionTaskQueue | undefined;
+}
+
+export interface LoginProviderResult {
+  readonly provider: string;
+  readonly profileDir: string;
+  readonly pid: number | null;
+  readonly startUrl: string;
+}
+
+export interface OpenSessionHeadedResult {
+  readonly sessionId: string;
+  readonly provider: string;
+  readonly url: string;
+}
+
+interface ProviderLoginCacheEntry {
+  readonly loggedIn: boolean;
+  readonly lastCheckedAt: string;
+}
+
+/**
+ * 网页子代理核心编排服务：串联 Provider 注册表、受控浏览器池、会话串行队列与本机活动日志归集。
+ */
+export class SubagentService {
+  private readonly ctx: PluginRuntimeContext;
+  private readonly providers: ProviderRegistry;
+  private readonly browserPool: ManagedBrowserPool;
+  private readonly taskQueue: SessionTaskQueue;
+  private readonly loginStatusCache = new Map<string, ProviderLoginCacheEntry>();
+
+  public constructor(options: SubagentServiceOptions) {
+    this.ctx = options.ctx;
+    this.providers = options.providers;
+    this.browserPool = options.browserPool ?? new ManagedBrowserPool();
+    this.taskQueue = options.taskQueue ?? new SessionTaskQueue();
+  }
+
+  public async getConfig(): Promise<SubagentConfig> {
+    const raw = await this.ctx.getSettings();
+    const parsed = SubagentConfigSchema.safeParse(raw ?? {});
+    const config = parsed.success ? parsed.data : { ...DEFAULT_SUBAGENT_CONFIG };
+    this.browserPool.setIdleTimeoutMs(config.idleTimeoutMs);
+    return config;
+  }
+
+  public async updateSettings(patch: Record<string, unknown>): Promise<SubagentConfig> {
+    const current = await this.getConfig();
+    const parsed = SubagentConfigSchema.safeParse({ ...current, ...patch });
+    if (!parsed.success) {
+      throw new WmcError(
+        'INVALID_ARGUMENT',
+        `子代理插件配置无效: ${formatZodIssues(parsed.error.issues)}`,
+      );
+    }
+    const nextConfig = parsed.data;
+    await this.ctx.updateSettings({ ...nextConfig });
+    this.browserPool.setIdleTimeoutMs(nextConfig.idleTimeoutMs);
+    this.emitPluginUpdated();
+    return nextConfig;
+  }
+
+  public async getProviderStatuses(options?: {
+    readonly verifyLive?: boolean | undefined;
+  }): Promise<SubagentProviderStatus[]> {
+    const config = await this.getConfig();
+    const detectedBrowser = await locateRealBrowser(config.browserExecutablePath || undefined);
+    const statuses: SubagentProviderStatus[] = [];
+
+    for (const provider of this.providers.list()) {
+      const profileDir = this.getProfileDir(provider.id);
+      const hasProfile = await hasPersistedBrowserProfile(profileDir);
+      let cached = this.loginStatusCache.get(provider.id);
+
+      if (options?.verifyLive === true && detectedBrowser !== null && hasProfile) {
+        const verified = await this.verifyProviderLoginLive(
+          provider,
+          profileDir,
+          detectedBrowser.path,
+          config.windowMode,
+        );
+        cached = {
+          loggedIn: verified,
+          lastCheckedAt: new Date().toISOString(),
+        };
+        this.loginStatusCache.set(provider.id, cached);
+      }
+
+      statuses.push({
+        id: provider.id,
+        displayName: provider.displayName,
+        loggedIn: cached !== undefined ? cached.loggedIn : hasProfile,
+        profileDir,
+        lastCheckedAt: cached?.lastCheckedAt ?? null,
+        browserExecutable: detectedBrowser?.path ?? null,
+      });
+    }
+
+    return statuses;
+  }
+
+  public async loginProvider(providerId?: string): Promise<LoginProviderResult> {
+    const config = await this.getConfig();
+    const provider = this.resolveProvider(providerId ?? config.defaultProvider);
+    const browser = await this.requireBrowser(config);
+    const profileDir = this.getProfileDir(provider.id);
+
+    // 释放同一 Provider 的空闲受控实例，避免 Chrome 锁定 userDataDir 导致登录窗口启动失败
+    await this.browserPool.closeProviderIfIdle(provider.id);
+    this.loginStatusCache.delete(provider.id);
+
+    const launchResult = await launchCleanLoginBrowser({
+      executablePath: browser.path,
+      profileDir,
+      startUrl: provider.baseUrl,
+    });
+    this.emitPluginUpdated();
+
+    return {
+      provider: provider.id,
+      profileDir: launchResult.profileDir,
+      pid: launchResult.pid,
+      startUrl: launchResult.startUrl,
+    };
+  }
+
+  public async runTask(rawInput: SubagentRunInput): Promise<SubagentRunResult> {
+    const parsed = SubagentRunInputSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new WmcError(
+        'INVALID_ARGUMENT',
+        `子代理任务参数无效: ${formatZodIssues(parsed.error.issues)}`,
+      );
+    }
+
+    const input = parsed.data;
+    const project = await this.ctx.getProject(input.project);
+    if (project === null) {
+      throw new WmcError('PROJECT_NOT_FOUND', `项目 "${input.project}" 不存在。`);
+    }
+    if (!project.enabled) {
+      throw new WmcError('PROJECT_DISABLED', `项目 "${input.project}" 已停用，无法调度子代理。`);
+    }
+
+    const config = await this.getConfig();
+    const browser = await this.requireBrowser(config);
+    const windowMode: SubagentWindowMode = input.windowMode ?? config.windowMode;
+    const { session, provider } = await resolveOrCreateSession({
+      ctx: this.ctx,
+      input,
+      config,
+      resolveProvider: (providerId) => this.resolveProvider(providerId),
+      onSessionsChanged: () => this.broadcastSessions(),
+    });
+
+    return await this.taskQueue.enqueue(session.sessionId, async () => {
+      return await executeSubagentTurn({
+        ctx: this.ctx,
+        browserPool: this.browserPool,
+        sessionId: session.sessionId,
+        provider,
+        profileDir: this.getProfileDir(provider.id),
+        project,
+        userPrompt: input.prompt,
+        windowMode,
+        browser,
+        config,
+        onLoginStateObserved: (id, loggedIn, lastCheckedAt) => {
+          this.loginStatusCache.set(id, { loggedIn, lastCheckedAt });
+        },
+        onSessionsChanged: () => this.broadcastSessions(),
+      });
+    });
+  }
+
+  public async listSessions(filter?: PluginSessionFilter): Promise<SubagentSession[]> {
+    return await this.ctx.sessions.list(filter);
+  }
+
+  public async closeSession(sessionId: string): Promise<SubagentSession> {
+    const trimmedId = sessionId.trim();
+    if (trimmedId.length === 0) {
+      throw new WmcError('INVALID_ARGUMENT', 'sessionId 不能为空。');
+    }
+
+    const existing = await this.ctx.sessions.get(trimmedId);
+    if (existing === null) {
+      throw new WmcError('INVALID_ARGUMENT', `未找到会话 "${trimmedId}"。`);
+    }
+    if (this.taskQueue.isSessionBusy(trimmedId)) {
+      throw new WmcError('SUBAGENT_BUSY', `会话 "${trimmedId}" 正在执行任务，无法关闭。`);
+    }
+
+    await this.browserPool.closeSessionPage(existing.provider, trimmedId);
+    const updated = await this.ctx.sessions.update(trimmedId, {
+      status: 'closed',
+      lastActiveAt: new Date().toISOString(),
+    });
+    await this.broadcastSessions();
+    return updated ?? { ...existing, status: 'closed' };
+  }
+
+  public async openSessionHeaded(sessionId: string): Promise<OpenSessionHeadedResult> {
+    const trimmedId = sessionId.trim();
+    if (trimmedId.length === 0) {
+      throw new WmcError('INVALID_ARGUMENT', 'sessionId 不能为空。');
+    }
+
+    const existing = await this.ctx.sessions.get(trimmedId);
+    if (existing === null) {
+      throw new WmcError('INVALID_ARGUMENT', `未找到会话 "${trimmedId}"。`);
+    }
+
+    const config = await this.getConfig();
+    const provider = this.resolveProvider(existing.provider);
+    const browser = await this.requireBrowser(config);
+    const targetUrl = existing.conversationUrl ?? provider.baseUrl;
+
+    await this.browserPool.openUrlInHeadedMode({
+      providerId: provider.id,
+      profileDir: this.getProfileDir(provider.id),
+      executablePath: browser.path,
+      url: targetUrl,
+      sessionId: existing.sessionId,
+    });
+
+    return {
+      sessionId: existing.sessionId,
+      provider: provider.id,
+      url: targetUrl,
+    };
+  }
+
+  public async dispose(): Promise<void> {
+    await this.browserPool.dispose();
+  }
+
+  private getProfileDir(providerId: string): string {
+    return join(this.ctx.homeDir, PROFILES_DIR_NAME, providerId);
+  }
+
+  private resolveProvider(providerId: string): WebProvider {
+    const provider = this.providers.get(providerId);
+    if (provider === null) {
+      throw new WmcError('INVALID_ARGUMENT', `未注册的网页子代理 Provider: "${providerId}"。`);
+    }
+    return provider;
+  }
+
+  private async requireBrowser(config: SubagentConfig): Promise<DetectedBrowser> {
+    const browser = await locateRealBrowser(config.browserExecutablePath || undefined);
+    if (browser === null) {
+      throw new WmcError(
+        'SUBAGENT_ERROR',
+        '未在本机检测到可用的 Chrome 或 Edge 浏览器，请在插件设置中指定可执行文件路径。',
+      );
+    }
+    return browser;
+  }
+
+  private async verifyProviderLoginLive(
+    provider: WebProvider,
+    profileDir: string,
+    executablePath: string,
+    windowMode: SubagentWindowMode,
+  ): Promise<boolean> {
+    try {
+      return await this.browserPool.withTemporaryPage(
+        {
+          providerId: provider.id,
+          profileDir,
+          executablePath,
+          windowMode,
+        },
+        async (page) => await provider.checkLoggedIn(page),
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private async broadcastSessions(): Promise<void> {
+    const sessions = await this.ctx.sessions.list();
+    this.ctx.emitEvent({
+      type: 'sessions_updated',
+      timestamp: new Date().toISOString(),
+      data: { sessions },
+    });
+  }
+
+  private emitPluginUpdated(): void {
+    this.ctx.emitEvent({
+      type: 'plugin_updated',
+      timestamp: new Date().toISOString(),
+      data: { pluginId: WEBMCP_SUBAGENT_PLUGIN_ID },
+    });
+  }
+}
