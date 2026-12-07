@@ -117,13 +117,18 @@ fn find_daemon_bin_from_root(start: &Path) -> Option<PathBuf> {
             return Some(bundled_candidate);
         }
 
+        let flat_bundled_candidate = dir.join("daemon").join("bin.js");
+        if flat_bundled_candidate.is_file() {
+            return Some(flat_bundled_candidate);
+        }
+
         current = dir.parent();
     }
     None
 }
 
-/// 定位后台守护进程入口脚本：优先采用 WMC_DAEMON_BIN，否则沿工作区与可执行文件目录向上探测
-pub fn resolve_daemon_bin_path() -> Result<PathBuf, String> {
+/// 定位后台守护进程入口脚本：优先采用 WMC_DAEMON_BIN，其次检查安装包资源目录，再沿工作区与可执行文件目录向上探测
+pub fn resolve_daemon_bin_path(resource_dir: Option<&Path>) -> Result<PathBuf, String> {
     if let Ok(raw_bin) = env::var(ENV_WMC_DAEMON_BIN) {
         let trimmed = raw_bin.trim();
         if !trimmed.is_empty() {
@@ -135,6 +140,17 @@ pub fn resolve_daemon_bin_path() -> Result<PathBuf, String> {
                 "环境变量 {ENV_WMC_DAEMON_BIN} 指向的守护进程入口不存在: {}",
                 candidate.display()
             ));
+        }
+    }
+
+    if let Some(res_dir) = resource_dir {
+        let nested = res_dir.join("resources").join("daemon").join("bin.js");
+        if nested.is_file() {
+            return Ok(nested);
+        }
+        let direct = res_dir.join("daemon").join("bin.js");
+        if direct.is_file() {
+            return Ok(direct);
         }
     }
 
@@ -153,20 +169,89 @@ pub fn resolve_daemon_bin_path() -> Result<PathBuf, String> {
     }
 
     Err(format!(
-        "未找到守护进程入口 packages/daemon/dist/bin.js，请先构建 @wmc/daemon 或设置 {ENV_WMC_DAEMON_BIN}"
+        "未找到守护进程入口 bin.js，请先构建 @wmc/daemon 或设置 {ENV_WMC_DAEMON_BIN}"
     ))
 }
 
+fn find_node_in_path() -> Option<PathBuf> {
+    let path_var = env::var_os("PATH")?;
+    let bin_name = if cfg!(windows) { "node.exe" } else { "node" };
+    for dir in env::split_paths(&path_var) {
+        let candidate = dir.join(bin_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn find_node_in_common_locations() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
+    #[cfg(windows)]
+    {
+        candidates.push(PathBuf::from(r"C:\Program Files\nodejs\node.exe"));
+        candidates.push(PathBuf::from(r"C:\Program Files (x86)\nodejs\node.exe"));
+        if let Ok(nvm_symlink) = env::var("NVM_SYMLINK") {
+            candidates.push(PathBuf::from(nvm_symlink).join("node.exe"));
+        }
+        if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
+            let local_path = PathBuf::from(local_app_data);
+            candidates.push(local_path.join("Programs").join("nodejs").join("node.exe"));
+            candidates.push(local_path.join("fnm").join("aliases").join("default").join("node.exe"));
+        }
+        if let Ok(app_data) = env::var("APPDATA") {
+            candidates.push(
+                PathBuf::from(app_data)
+                    .join("fnm")
+                    .join("aliases")
+                    .join("default")
+                    .join("node.exe"),
+            );
+        }
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".fnm").join("aliases").join("default").join("node.exe"));
+            candidates.push(home.join("scoop").join("apps").join("nodejs").join("current").join("node.exe"));
+            candidates.push(home.join("scoop").join("apps").join("nodejs-lts").join("current").join("node.exe"));
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        candidates.push(PathBuf::from("/opt/homebrew/bin/node"));
+        candidates.push(PathBuf::from("/usr/local/bin/node"));
+        candidates.push(PathBuf::from("/usr/bin/node"));
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(".local").join("share").join("fnm").join("aliases").join("default").join("bin").join("node"));
+            candidates.push(home.join(".nvm").join("current").join("bin").join("node"));
+        }
+    }
+
+    candidates.into_iter().find(|path| path.is_file())
+}
+
 fn resolve_node_executable() -> String {
-    env::var(ENV_WMC_NODE_BIN)
+    if let Some(explicit) = env::var(ENV_WMC_NODE_BIN)
         .ok()
         .map(|raw| raw.trim().to_string())
         .filter(|val| !val.is_empty())
-        .unwrap_or_else(|| "node".to_string())
+    {
+        return explicit;
+    }
+
+    if let Some(path_node) = find_node_in_path() {
+        return path_node.to_string_lossy().into_owned();
+    }
+
+    if let Some(common_node) = find_node_in_common_locations() {
+        return common_node.to_string_lossy().into_owned();
+    }
+
+    "node".to_string()
 }
 
-fn spawn_detached_daemon(home_dir: &Path) -> Result<(), String> {
-    let daemon_bin = resolve_daemon_bin_path()?;
+fn spawn_detached_daemon(home_dir: &Path, resource_dir: Option<&Path>) -> Result<(), String> {
+    let daemon_bin = resolve_daemon_bin_path(resource_dir)?;
     let node_bin = resolve_node_executable();
 
     let mut command = Command::new(&node_bin);
@@ -176,6 +261,10 @@ fn spawn_detached_daemon(home_dir: &Path) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+
+    if let Some(work_dir) = daemon_bin.parent() {
+        command.current_dir(work_dir);
+    }
 
     #[cfg(windows)]
     {
@@ -193,14 +282,14 @@ fn spawn_detached_daemon(home_dir: &Path) -> Result<(), String> {
 }
 
 /// 探测本机守护进程并按需脱离终端静默拉起，最多等待 5 秒直到内部控制端口可连通
-pub fn ensure_daemon_connection() -> Result<DaemonConnectionInfo, String> {
+pub fn ensure_daemon_connection(resource_dir: Option<&Path>) -> Result<DaemonConnectionInfo, String> {
     let home_dir = resolve_wmc_home()?;
 
     if let Some(connection) = try_probe_running_daemon(&home_dir) {
         return Ok(connection);
     }
 
-    spawn_detached_daemon(&home_dir)?;
+    spawn_detached_daemon(&home_dir, resource_dir)?;
 
     let deadline = Instant::now() + STARTUP_TIMEOUT;
     while Instant::now() < deadline {

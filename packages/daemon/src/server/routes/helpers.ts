@@ -42,7 +42,11 @@ export function isAllowedLocalOrigin(origin: string): boolean {
   if (parsed.protocol === 'tauri:' && parsed.hostname === 'localhost') {
     return true;
   }
-  if (parsed.protocol === 'https:' && parsed.hostname === 'tauri.localhost' && parsed.port === '') {
+  if (
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    parsed.hostname === 'tauri.localhost' &&
+    parsed.port === ''
+  ) {
     return true;
   }
   if (

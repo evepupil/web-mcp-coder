@@ -1,5 +1,6 @@
 use crate::daemon_bridge::{self, DaemonConnectionInfo};
 use std::sync::mpsc;
+use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 fn file_path_to_string(path: FilePath) -> Result<String, String> {
@@ -11,10 +12,13 @@ fn file_path_to_string(path: FilePath) -> Result<String, String> {
 
 /// 获取本机守护进程内部控制端口连接信息；若后台未启动则自动拉起并等待就绪
 #[tauri::command]
-pub async fn get_daemon_connection() -> Result<DaemonConnectionInfo, String> {
-    tauri::async_runtime::spawn_blocking(daemon_bridge::ensure_daemon_connection)
-        .await
-        .map_err(|err| format!("后台探测守护进程任务异常中止: {err}"))?
+pub async fn get_daemon_connection(app: tauri::AppHandle) -> Result<DaemonConnectionInfo, String> {
+    let resource_dir = app.path().resource_dir().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        daemon_bridge::ensure_daemon_connection(resource_dir.as_deref())
+    })
+    .await
+    .map_err(|err| format!("后台探测守护进程任务异常中止: {err}"))?
 }
 
 /// 唤起操作系统原生文件夹选择器，取消选择时返回 None
