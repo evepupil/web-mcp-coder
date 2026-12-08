@@ -13,6 +13,8 @@ import {
 } from '../../constants.js';
 import type {
   AwaitReplyParams,
+  ConversationInspectionSnapshot,
+  InspectConversationOptions,
   SendPromptParams,
   SendPromptReply,
   SubmitPromptParams,
@@ -34,11 +36,19 @@ import {
   waitForExistingConversationHistory,
 } from './dom-actions.js';
 import {
+  DEFAULT_INSPECT_MAX_MESSAGES,
+  extractGeminiConversationId,
+  readGeminiPageHistory,
+  resolveGeminiConversationUrl,
+  sliceConversationMessages,
+} from './history-reader.js';
+import {
   readLiveProgressText,
   selectExecutionMode,
   selectModelPreference,
 } from './mode-controls.js';
 import {
+  GEMINI_ACTIVE_BUSY_SELECTORS,
   GEMINI_HOST_SUBSTRING,
   GEMINI_PROMPT_INPUT_SELECTORS,
   GEMINI_STOP_GENERATING_SELECTORS,
@@ -53,6 +63,10 @@ export class GeminiWebProvider implements WebProvider {
   public readonly id = GEMINI_WEB_PROVIDER_ID;
   public readonly displayName = GEMINI_WEB_DISPLAY_NAME;
   public readonly baseUrl = GEMINI_WEB_URL;
+
+  public resolveConversationUrl(input: string): string {
+    return resolveGeminiConversationUrl(input);
+  }
 
   public async checkLoggedIn(page: Page): Promise<boolean> {
     if (!page.url().includes(GEMINI_HOST_SUBSTRING)) {
@@ -72,7 +86,11 @@ export class GeminiWebProvider implements WebProvider {
         ? conversationUrl.trim()
         : this.baseUrl;
 
-    const didNavigate = page.url() !== targetUrl;
+    const currentId = extractGeminiConversationId(page.url());
+    const targetId = extractGeminiConversationId(targetUrl);
+    const sameSpecificConversation =
+      currentId !== null && targetId !== null && currentId === targetId;
+    const didNavigate = !sameSpecificConversation && page.url() !== targetUrl;
     if (didNavigate) {
       await page.goto(targetUrl, {
         waitUntil: 'domcontentloaded',
@@ -99,6 +117,55 @@ export class GeminiWebProvider implements WebProvider {
     if (didNavigate && isSpecificConversationUrl(targetUrl)) {
       await waitForExistingConversationHistory(page, DEFAULT_HISTORY_LOAD_TIMEOUT_MS);
     }
+  }
+
+  /**
+   * 只读读取当前已打开对话页的实时运行状态、进度步骤、待确认弹窗与历史问答记录。
+   * 仅在调用方显式传入 autoConfirm=true 时才会顺手点击挂起的权限确认按钮。
+   */
+  public async inspectConversation(
+    page: Page,
+    options?: InspectConversationOptions,
+  ): Promise<ConversationInspectionSnapshot> {
+    if (isLoginRedirectUrl(page.url())) {
+      throw new WmcError(
+        'SUBAGENT_NOT_LOGGED_IN',
+        'Gemini 网页版尚未登录或登录态已失效，请先执行登录初始化。',
+        { details: { provider: this.id, currentUrl: page.url() } },
+      );
+    }
+
+    let autoConfirmedCount = 0;
+    if (options?.autoConfirm === true) {
+      autoConfirmedCount = await clickPendingToolConfirmButtons(page);
+    }
+
+    const [isStopVisible, isBusyVisible, hasPendingConfirm, progressText, pageHistory] =
+      await Promise.all([
+        isAnySelectorVisible(page, GEMINI_STOP_GENERATING_SELECTORS),
+        isAnySelectorVisible(page, GEMINI_ACTIVE_BUSY_SELECTORS),
+        hasPendingToolConfirmDialog(page),
+        readLiveProgressText(page),
+        readGeminiPageHistory(page),
+      ]);
+
+    const maxMessages = options?.maxMessages ?? DEFAULT_INSPECT_MAX_MESSAGES;
+    const sliced = sliceConversationMessages(pageHistory.rawMessages, maxMessages);
+    const liveUrl = normalizeConversationUrl(page.url()) ?? page.url();
+
+    return {
+      conversationUrl: liveUrl,
+      title: pageHistory.title,
+      isGenerating: isStopVisible || isBusyVisible,
+      hasPendingConfirm,
+      autoConfirmedCount,
+      progressText,
+      messages: sliced.messages,
+      totalMessages: sliced.totalMessages,
+      truncated: sliced.truncated,
+      turnCount: sliced.turnCount,
+      latestReply: sliced.latestReply,
+    };
   }
 
   public async submitPrompt(

@@ -123,3 +123,66 @@ export const SubagentPollResultSchema = z.object({
   toolChanges: z.array(SubagentToolChangeSchema),
   lastActiveAt: z.string().min(1),
 });
+
+export const SubagentMessageRoleSchema = z.enum(['user', 'assistant']);
+
+export const SubagentConversationMessageSchema = z.object({
+  index: z.number().int().nonnegative(),
+  role: SubagentMessageRoleSchema,
+  text: z.string(),
+});
+
+export const SubagentAttachInputSchema = z.object({
+  project: ProjectAliasSchema,
+  conversation: z.string().trim().min(1),
+  provider: z.string().trim().min(1).optional(),
+  mode: SubagentExecutionModeSchema.optional(),
+  model: SubagentModelPreferenceSchema.optional(),
+  title: z.string().trim().optional(),
+  sync: z.boolean().optional(),
+  maxMessages: z.number().int().min(1).max(100).optional(),
+  windowMode: SubagentWindowModeSchema.optional(),
+});
+
+export const SubagentInspectInputSchema = z
+  .object({
+    sessionId: z.string().trim().min(1).optional(),
+    conversation: z.string().trim().min(1).optional(),
+    provider: z.string().trim().min(1).optional(),
+    maxMessages: z.number().int().min(1).max(100).optional(),
+    autoConfirm: z.boolean().optional(),
+    windowMode: SubagentWindowModeSchema.optional(),
+  })
+  .refine(
+    (value) => value.sessionId !== undefined || value.conversation !== undefined,
+    '必须提供 sessionId 或 conversation 其中之一',
+  );
+
+export const SubagentInspectResultSchema = z.object({
+  sessionId: z.string().min(1).nullable(),
+  provider: z.string().min(1),
+  project: z.string().min(1).nullable(),
+  mode: SubagentExecutionModeSchema.nullable(),
+  model: SubagentModelPreferenceSchema.nullable(),
+  status: SubagentSessionStatusSchema,
+  title: z.string(),
+  conversationUrl: z.string().min(1),
+  turnCount: z.number().int().nonnegative(),
+  isGenerating: z.boolean(),
+  hasPendingConfirm: z.boolean(),
+  autoConfirmedCount: z.number().int().nonnegative(),
+  progressText: z.string().nullable(),
+  latestReply: z.string().nullable(),
+  messages: z.array(SubagentConversationMessageSchema),
+  totalMessages: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  liveSynced: z.boolean(),
+  syncedAt: z.string().min(1),
+  note: z.string().nullable().optional(),
+});
+
+export const SubagentAttachResultSchema = z.object({
+  session: SubagentSessionSchema,
+  alreadyExisted: z.boolean(),
+  inspection: SubagentInspectResultSchema.nullable(),
+});

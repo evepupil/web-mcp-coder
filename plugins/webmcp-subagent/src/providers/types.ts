@@ -1,4 +1,9 @@
-import { type SubagentExecutionMode, type SubagentModelPreference, WmcError } from '@wmc/shared';
+import {
+  type SubagentConversationMessage,
+  type SubagentExecutionMode,
+  type SubagentModelPreference,
+  WmcError,
+} from '@wmc/shared';
 import type { Page } from 'playwright-core';
 
 export interface PromptProgressUpdate {
@@ -43,6 +48,25 @@ export interface SendPromptReply {
   readonly autoConfirmedCount: number;
 }
 
+export interface InspectConversationOptions {
+  readonly maxMessages?: number | undefined;
+  readonly autoConfirm?: boolean | undefined;
+}
+
+export interface ConversationInspectionSnapshot {
+  readonly conversationUrl: string;
+  readonly title: string | null;
+  readonly isGenerating: boolean;
+  readonly hasPendingConfirm: boolean;
+  readonly autoConfirmedCount: number;
+  readonly progressText: string | null;
+  readonly messages: readonly SubagentConversationMessage[];
+  readonly totalMessages: number;
+  readonly truncated: boolean;
+  readonly turnCount: number;
+  readonly latestReply: string | null;
+}
+
 /**
  * 网页 AI 平台统一适配器抽象，隔离不同站点的 DOM 选择器与自动化交互流程。
  * 后续扩展 Google AI Studio、ChatGPT Web、Claude Web 仅需新增实现并注册即可。
@@ -51,8 +75,13 @@ export interface WebProvider {
   readonly id: string;
   readonly displayName: string;
   readonly baseUrl: string;
+  resolveConversationUrl(input: string): string;
   checkLoggedIn(page: Page): Promise<boolean>;
   openConversation(page: Page, conversationUrl: string | null): Promise<void>;
+  inspectConversation(
+    page: Page,
+    options?: InspectConversationOptions,
+  ): Promise<ConversationInspectionSnapshot>;
   submitPrompt(page: Page, params: SubmitPromptParams): Promise<SubmittedPromptHandle>;
   awaitReply(
     page: Page,

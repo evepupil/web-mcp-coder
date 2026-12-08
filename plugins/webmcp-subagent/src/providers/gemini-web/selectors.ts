@@ -104,6 +104,30 @@ export const GEMINI_PROGRESS_STEP_SELECTORS: readonly string[] = [
   'thinking-overlay',
 ];
 
+// 正在生成或执行云端任务时的活跃忙碌指示器（不包含完成后常驻的折叠步骤面板）
+export const GEMINI_ACTIVE_BUSY_SELECTORS: readonly string[] = [
+  'model-response [aria-busy="true"]',
+  'spark-thinking-steps mat-progress-bar',
+  'spark-thinking-steps mat-progress-spinner',
+  'thinking-overlay',
+];
+
+// 对话标题与用户提问正文提取选择器（供只读查看与会话接管使用）
+export const GEMINI_CONVERSATION_TITLE_SELECTORS: readonly string[] = [
+  '[data-test-id="conversation-title"]',
+  'conversation-actions-menu .conversation-title',
+  'bard-sidenav .selected .conversation-title',
+  'a[aria-current="page"] .conversation-title',
+  '.conversation-title',
+];
+
+export const GEMINI_USER_QUERY_TEXT_SELECTORS: readonly string[] = [
+  '.query-text',
+  '.query-text-line',
+  '[data-test-id="user-query-content"]',
+  'p',
+];
+
 // 弹窗内允许自动点击确认的按钮文本片段（用于单次页面内高速扫描）
 export const GEMINI_DIALOG_CONFIRM_SUBSTRINGS: readonly string[] = [
   '允许运行',

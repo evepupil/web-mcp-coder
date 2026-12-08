@@ -1,9 +1,21 @@
 import { GeminiWebProvider } from './gemini-web/provider.js';
 import { ProviderRegistry } from './types.js';
 
+export {
+  DEFAULT_INSPECT_MAX_MESSAGES,
+  type ExtractedGeminiPageHistory,
+  type RawExtractedMessage,
+  type SlicedConversationHistory,
+  cleanGeminiPageTitle,
+  extractGeminiConversationId,
+  resolveGeminiConversationUrl,
+  sliceConversationMessages,
+} from './gemini-web/history-reader.js';
 export { GeminiWebProvider } from './gemini-web/provider.js';
 export {
+  GEMINI_ACTIVE_BUSY_SELECTORS,
   GEMINI_CONFIRM_EXCLUDED_CLOSEST,
+  GEMINI_CONVERSATION_TITLE_SELECTORS,
   GEMINI_DIALOG_CONFIRM_SUBSTRINGS,
   GEMINI_EXECUTION_MODE_SELECTORS,
   GEMINI_INLINE_CONFIRM_EXACT_LABELS,
@@ -17,9 +29,12 @@ export {
   GEMINI_SEND_BUTTON_SELECTORS,
   GEMINI_STOP_GENERATING_SELECTORS,
   GEMINI_USER_QUERY_SELECTORS,
+  GEMINI_USER_QUERY_TEXT_SELECTORS,
 } from './gemini-web/selectors.js';
 export {
   type AwaitReplyParams,
+  type ConversationInspectionSnapshot,
+  type InspectConversationOptions,
   type PromptProgressUpdate,
   ProviderRegistry,
   type SendPromptParams,

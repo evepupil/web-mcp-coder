@@ -1,7 +1,9 @@
 import type { PluginMcpToolDefinition, PluginSessionFilter } from '@wmc/plugin-sdk';
 import {
   ProjectAliasSchema,
+  SubagentAttachInputSchema,
   SubagentExecutionModeSchema,
+  SubagentInspectInputSchema,
   SubagentModelPreferenceSchema,
   SubagentRunInputSchema,
   SubagentSessionStatusSchema,
@@ -40,6 +42,75 @@ const SUBAGENT_RUN_SHAPE = {
 
 const SUBAGENT_POLL_SHAPE = {
   sessionId: z.string().min(1).describe('待查询进度与结果的子代理会话 ID'),
+  live: z
+    .boolean()
+    .optional()
+    .describe(
+      '是否主动只读打开网页同步最新运行状态与结果（默认 false 读本地缓存；追踪接管进来的网页运行中任务时建议设为 true）',
+    ),
+  windowMode: SubagentWindowModeSchema.optional().describe(
+    '当 live=true 时覆盖本次探测的浏览器窗口模式（headless / headed）',
+  ),
+} satisfies z.ZodRawShape;
+
+const SUBAGENT_ATTACH_SESSION_SHAPE = {
+  project: ProjectAliasSchema.describe('要绑定到的本地受管项目别名（需已注册并启用）'),
+  conversation: z
+    .string()
+    .min(1)
+    .describe(
+      '已有网页对话的原始编号（如 976752fdcf02a9c1）或完整对话网址（如 https://gemini.google.com/app/976752fdcf02a9c1）',
+    ),
+  provider: z.string().min(1).optional().describe('网页 Provider ID，默认 gemini-web'),
+  mode: SubagentExecutionModeSchema.optional().describe(
+    '原对话对应的执行模式（chat 或 task），默认沿用插件默认模式',
+  ),
+  model: SubagentModelPreferenceSchema.optional().describe(
+    '可选模型档位（default / auto / hydrogen / neon / carbon），默认 default',
+  ),
+  title: z.string().optional().describe('自定义会话标题；留空时同步阶段自动从网页提取'),
+  sync: z
+    .boolean()
+    .optional()
+    .describe('登记后是否立即只读打开网页同步标题、实时状态与历史记录（默认 true）'),
+  maxMessages: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('同步返回的历史问答条数上限（默认 20，最大 100）'),
+  windowMode: SubagentWindowModeSchema.optional().describe(
+    '覆盖本次同步的浏览器窗口模式（headless / headed）',
+  ),
+} satisfies z.ZodRawShape;
+
+const SUBAGENT_INSPECT_SESSION_SHAPE = {
+  sessionId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('已登记的本地子代理会话 ID（与 conversation 至少二选一）'),
+  conversation: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('直接按网页对话编号或网址只读查看（不入库，与 sessionId 至少二选一）'),
+  provider: z.string().min(1).optional().describe('网页 Provider ID，默认 gemini-web'),
+  maxMessages: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('返回最近的历史问答条数上限（默认 20，最大 100）'),
+  autoConfirm: z
+    .boolean()
+    .optional()
+    .describe('是否顺手点击页面上挂起的权限/计划确认按钮（默认 false 严格只读）'),
+  windowMode: SubagentWindowModeSchema.optional().describe(
+    '覆盖本次探测的浏览器窗口模式（headless / headed）',
+  ),
 } satisfies z.ZodRawShape;
 
 const SUBAGENT_LIST_SESSIONS_SHAPE = {
@@ -75,7 +146,7 @@ function parseOrThrow<T>(schema: z.ZodType<T>, raw: Record<string, unknown>, lab
 }
 
 /**
- * 声明挂载到本地主控 MCP（Internal 17880）的 5 个子代理调度工具，严禁暴露到公网远端编程端口。
+ * 声明挂载到本地主控 MCP（Internal 17880）的 7 个子代理调度与接管工具，严禁暴露到公网远端编程端口。
  */
 export function createSubagentMcpTools(service: SubagentService): PluginMcpToolDefinition[] {
   return [
@@ -91,14 +162,39 @@ export function createSubagentMcpTools(service: SubagentService): PluginMcpToolD
       },
     },
     {
+      name: 'subagent_attach_session',
+      description:
+        '把网页端已有的 Gemini 对话（传原始对话编号或完整网址）接管登记进本地会话列表并绑定项目，默认立即只读同步标题、实时状态与历史问答记录；拿到返回的 sessionId 后即可用 subagent_run 续聊接管。',
+      target: 'local',
+      inputSchema: SUBAGENT_ATTACH_SESSION_SHAPE,
+      async handler(args) {
+        const parsed = parseOrThrow(SubagentAttachInputSchema, args, 'subagent_attach_session');
+        return await service.attachSession(parsed);
+      },
+    },
+    {
+      name: 'subagent_inspect_session',
+      description:
+        '只读打开网页抓取会话的实时运行状态、进度步骤、待确认弹窗标记与历史问答记录；支持传入已登记的 sessionId（同步回写本地记录）或直接传原始网页对话编号/链接（纯只读不入库）。',
+      target: 'local',
+      inputSchema: SUBAGENT_INSPECT_SESSION_SHAPE,
+      async handler(args) {
+        const parsed = parseOrThrow(SubagentInspectInputSchema, args, 'subagent_inspect_session');
+        return await service.inspectSession(parsed);
+      },
+    },
+    {
       name: 'subagent_poll',
       description:
-        '查询指定 sessionId 子代理任务的实时执行进度（running 时的步骤提示）或已完成后的完整回复与本机工具改动摘要，适合配合 task 异步模式轮询收结果。',
+        '查询指定 sessionId 子代理任务的实时执行进度（running 时的步骤提示）或已完成后的完整回复与本机工具改动摘要；传入 live=true 可主动只读打开网页拉取外部运行中任务的最新进度。',
       target: 'local',
       inputSchema: SUBAGENT_POLL_SHAPE,
       async handler(args) {
         const parsed = parseOrThrow(PollSessionArgsSchema, args, 'subagent_poll');
-        return await service.pollSession(parsed.sessionId);
+        return await service.pollSession(parsed.sessionId, {
+          live: parsed.live,
+          windowMode: parsed.windowMode,
+        });
       },
     },
     {

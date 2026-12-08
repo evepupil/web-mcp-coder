@@ -172,7 +172,7 @@ packages/cli/
 | `auth` | `show` / `rotate` | 查看公网接入凭证或轮换全部密钥并吊销旧 OAuth 令牌 |
 | `logs` | `[-f\|--follow] [--project] [--tool] [--status] [--source] [--search] [--limit] [--clear]` | 查询历史耗时日志；`-f` 先输出最近匹配记录再接入 `/ws` 实时流 |
 | `plugin` | `list` / `enable <id>` / `disable <id>` | 列出插件与启停开关 |
-| `subagent` | `status [--verify]` / `login [--provider]` / `run --project --prompt [--provider] [--session] [--headed\|--headless]` / `sessions [--project] [--provider] [--status]` / `close <sessionId>` | 经 `/api/plugins/webmcp-subagent/actions/*` 控制网页子代理 |
+| `subagent` | `status [--verify]` / `login [--provider]` / `run --project --prompt [...]` / `attach <conversation> --project <alias> [...]` / `inspect <target> [...]` / `poll <sessionId> [--live] [--wait]` / `sessions [...]` / `close <sessionId>` | 经 `/api/plugins/webmcp-subagent/actions/*` 控制与接管网页子代理会话 |
 | `mcp-local` | `wmc mcp-local` | 启动 Stdio ↔ Streamable HTTP 桥接器接入本地主控 MCP |
 
 ---
@@ -240,4 +240,5 @@ packages/cli/
 - `2026-12-08`：在 `listenHonoServer` 中将 Node HTTP `requestTimeout` 设为 `0`，避免长耗时网页子代理任务（默认 10 分钟上限）在 5 分钟时被 Node 默认请求超时提前中断。
 - `2026-12-08`：`wmc subagent run` 新增 `--mode <chat|task>`、`--model`、`--async` / `--sync` 参数，新增 `wmc subagent poll <sessionId> [--wait] [--interval <ms>]` 命令与格式化器，支持异步派发并轮询追踪云端沙箱任务进度与结果。
 - `2026-12-08`：`/api/tunnel` 与 `wmc tunnel config` 新增 `protocol`（`http2` / `quic` / `auto`，默认 `http2`）传输协议字段支持，`wmc tunnel status` 同步展示当前传输协议。
+- `2026-12-08`：`wmc subagent` 新增 `attach`（接管已有网页对话并登记到本地会话列表）与 `inspect`（只读抓网页实时进度与历史问答）子命令及格式化展示，`wmc subagent poll` 新增 `--live` 实时拉取网页进度选项。
 - `2026-12-08`：新增 `packages/daemon/src/skill/` 与 `/api/skill`、`/api/skill/raw`、`/api/skill/install` 内部控制面路由，支持工作台检测本机主 AI 技能目录状态并原子安装 `SKILL.md`。

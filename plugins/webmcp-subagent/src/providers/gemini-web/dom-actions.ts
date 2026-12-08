@@ -41,7 +41,8 @@ export function isSpecificConversationUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     return (
-      parsed.hostname.includes(GEMINI_HOST_SUBSTRING) && /^\/app\/[^/]+/u.test(parsed.pathname)
+      parsed.hostname.includes(GEMINI_HOST_SUBSTRING) &&
+      /^(?:\/u\/\d+)?\/app\/[^/]+/u.test(parsed.pathname)
     );
   } catch {
     return false;

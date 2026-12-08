@@ -28,6 +28,8 @@ Prefer the **Local Control MCP** tools when connected (`wmc mcp-local`):
 - `wmc_list_enabled_projects`
 - `subagent_provider_status`
 - `subagent_run`
+- `subagent_attach_session`
+- `subagent_inspect_session`
 - `subagent_poll`
 - `subagent_list_sessions`
 - `subagent_close_session`
@@ -37,7 +39,9 @@ If Local Control MCP is not mounted in your environment, use the `wmc` CLI with 
 - `wmc --json tunnel status` / `wmc --json tunnel start`
 - `wmc --json subagent status`
 - `wmc --json subagent run --project <alias> ...`
-- `wmc --json subagent poll <sessionId> --wait`
+- `wmc --json subagent attach <idOrUrl> --project <alias>`
+- `wmc --json subagent inspect <sessionIdOrWebId>`
+- `wmc --json subagent poll <sessionId> [--live] --wait`
 - `wmc --json subagent sessions` / `wmc --json subagent close <sessionId>`
 
 ## Pre-Flight Checklist (Do Before Running)
@@ -69,10 +73,13 @@ Optional controls:
 2. **Collect results (for async / `task` runs)**:
    - Call `subagent_poll` with the returned `sessionId` every 5–10 seconds (or run `wmc --json subagent poll <sessionId> --wait`) while `status === "running"`.
    - Note `progressText` to report live progress to the user instead of guessing.
-3. **Follow up or close**:
+3. **Take over or inspect an existing web conversation**:
+   - When the user provides an existing Gemini conversation ID or URL, call `subagent_attach_session` (or `wmc --json subagent attach <idOrUrl> --project <alias>`) to register it locally and sync its live status and history, then continue with `subagent_run` using the returned `sessionId`.
+   - Call `subagent_inspect_session` (or `wmc --json subagent inspect <sessionIdOrWebId>`) anytime for read-only live status, pending confirmation checks, and recent Q&A history.
+4. **Follow up or close**:
    - If changes are incomplete or tests fail, call `subagent_run` again with the **same `sessionId`** to iterate in context rather than opening a fresh session.
    - Once the task is finished and no further follow-up is needed, call `subagent_close_session` to release the browser tab.
-4. **Verify locally before reporting**:
+5. **Verify locally before reporting**:
    - Inspect `toolChanges`, check `git status` / `git diff`, and run local project checks/tests yourself before claiming success to the user.
 
 ## Mounted Plugin Sub-Skills

@@ -1,4 +1,8 @@
 import {
+  type SubagentAttachResult,
+  SubagentAttachResultSchema,
+  type SubagentInspectResult,
+  SubagentInspectResultSchema,
   type SubagentPollResult,
   SubagentPollResultSchema,
   type SubagentProviderStatus,
@@ -227,6 +231,121 @@ export function renderSubagentPollResult(data: unknown): string {
   const parsed = SubagentPollResultSchema.safeParse(data);
   if (parsed.success) {
     return renderPollResultBody(parsed.data);
+  }
+  return renderGenericActionResult(data);
+}
+
+function renderInspectResultBody(result: SubagentInspectResult): string {
+  const entries: [string, string][] = [];
+  if (result.sessionId !== null) {
+    entries.push(['会话 ID', result.sessionId]);
+  }
+  entries.push(['Provider', result.provider]);
+  if (result.project !== null) {
+    entries.push(['项目', result.project]);
+  }
+  if (result.mode !== null) {
+    entries.push(['模式', result.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）']);
+  }
+  entries.push(['标题', result.title || '-']);
+  entries.push([
+    '网页状态',
+    result.hasPendingConfirm
+      ? '等待人工/工具确认'
+      : result.isGenerating
+        ? '运行中（生成中）'
+        : result.status,
+  ]);
+  entries.push(['轮次', String(result.turnCount)]);
+  entries.push(['历史消息', `${result.messages.length} / ${result.totalMessages}`]);
+  entries.push(['对话地址', result.conversationUrl]);
+  entries.push(['同步方式', result.liveSynced ? '实时网页只读同步' : '本地缓存']);
+  if (result.progressText !== null && result.progressText.length > 0) {
+    entries.push(['实时进度', result.progressText]);
+  }
+  if (result.autoConfirmedCount > 0) {
+    entries.push(['本次自动确认', `${result.autoConfirmedCount} 次`]);
+  }
+  if (result.note !== null && result.note !== undefined && result.note.length > 0) {
+    entries.push(['说明', result.note]);
+  }
+
+  const sections: string[] = [formatKeyValue(entries)];
+
+  if (result.messages.length > 0) {
+    sections.push('');
+    if (result.truncated) {
+      sections.push(
+        `历史记录（仅展示最近 ${result.messages.length} / ${result.totalMessages} 条）:`,
+      );
+    } else {
+      sections.push(`历史记录（共 ${result.totalMessages} 条）:`);
+    }
+
+    for (const msg of result.messages) {
+      const roleLabel = msg.role === 'user' ? '用户' : '助手';
+      sections.push('', `[#${msg.index + 1} ${roleLabel}]`, msg.text);
+    }
+  } else if (result.latestReply !== null && result.latestReply.length > 0) {
+    sections.push('', '最近回复:', result.latestReply);
+  }
+
+  return sections.join('\n');
+}
+
+export function renderSubagentInspectResult(data: unknown): string {
+  const parsed = SubagentInspectResultSchema.safeParse(data);
+  if (parsed.success) {
+    return renderInspectResultBody(parsed.data);
+  }
+  return renderGenericActionResult(data);
+}
+
+function renderAttachResultBody(result: SubagentAttachResult): string {
+  const { session, alreadyExisted, inspection } = result;
+  const headerEntries: [string, string][] = [
+    ['操作结果', alreadyExisted ? '已复用既有本地会话' : '已接管并登记为本地会话'],
+    ['会话 ID', session.sessionId],
+    ['项目', session.projectAlias],
+    ['Provider', session.provider],
+    ['模式', session.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）'],
+    ['状态', session.status],
+    ['轮次', String(session.turnCount)],
+    ['标题', session.title || '-'],
+  ];
+  if (session.conversationUrl !== null) {
+    headerEntries.push(['对话地址', session.conversationUrl]);
+  }
+  if (session.progressText !== null && session.progressText.length > 0) {
+    headerEntries.push(['当前进度', session.progressText]);
+  }
+
+  const sections: string[] = [
+    formatKeyValue(headerEntries),
+    '',
+    `后续续接命令: wmc subagent run --project ${session.projectAlias} --session ${session.sessionId} --prompt "<继续指令>"`,
+  ];
+
+  if (inspection !== null && inspection.messages.length > 0) {
+    sections.push(
+      '',
+      inspection.truncated
+        ? `已同步历史记录（最近 ${inspection.messages.length} / ${inspection.totalMessages} 条）:`
+        : `已同步历史记录（共 ${inspection.totalMessages} 条）:`,
+    );
+    for (const msg of inspection.messages) {
+      const roleLabel = msg.role === 'user' ? '用户' : '助手';
+      sections.push('', `[#${msg.index + 1} ${roleLabel}]`, msg.text);
+    }
+  }
+
+  return sections.join('\n');
+}
+
+export function renderSubagentAttachResult(data: unknown): string {
+  const parsed = SubagentAttachResultSchema.safeParse(data);
+  if (parsed.success) {
+    return renderAttachResultBody(parsed.data);
   }
   return renderGenericActionResult(data);
 }

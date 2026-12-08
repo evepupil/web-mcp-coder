@@ -1,5 +1,5 @@
 import type { SubagentSession, SubagentSessionStatus } from '@wmc/shared';
-import { Bot, ExternalLink, XCircle } from 'lucide-react';
+import { Bot, ExternalLink, History, Link2, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   Button,
@@ -19,7 +19,10 @@ import {
 export interface SubagentSessionsTableProps {
   readonly sessions: readonly SubagentSession[];
   readonly openingId: string | null;
+  readonly inspectingId: string | null;
   readonly closingId: string | null;
+  readonly onOpenAttach: () => void;
+  readonly onInspectSession: (session: SubagentSession) => void;
   readonly onOpenHeaded: (sessionId: string) => void;
   readonly onCloseSession: (sessionId: string) => void;
 }
@@ -51,7 +54,10 @@ function getSessionStatusMeta(status: SubagentSessionStatus): {
 export function SubagentSessionsTable({
   sessions,
   openingId,
+  inspectingId,
   closingId,
+  onOpenAttach,
+  onInspectSession,
   onOpenHeaded,
   onCloseSession,
 }: SubagentSessionsTableProps) {
@@ -76,12 +82,22 @@ export function SubagentSessionsTable({
             {filtered.length}
           </span>
         </div>
-        <SegmentedControl
-          options={FILTER_OPTIONS}
-          value={filterMode}
-          onChange={setFilterMode}
-          ariaLabel="筛选会话状态"
-        />
+        <div className="flex items-center gap-2">
+          <SegmentedControl
+            options={FILTER_OPTIONS}
+            value={filterMode}
+            onChange={setFilterMode}
+            ariaLabel="筛选会话状态"
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Link2 size={12} aria-hidden="true" />}
+            onClick={onOpenAttach}
+          >
+            接管会话
+          </Button>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -99,7 +115,7 @@ export function SubagentSessionsTable({
                 </th>
                 <th className="w-[82px] px-2.5 py-2 font-medium whitespace-nowrap">最后活跃</th>
                 <th className="w-[116px] px-2.5 py-2 font-medium whitespace-nowrap">状态</th>
-                <th className="w-[148px] px-3 py-2 text-right font-medium whitespace-nowrap">
+                <th className="w-[208px] px-3 py-2 text-right font-medium whitespace-nowrap">
                   操作
                 </th>
               </tr>
@@ -116,15 +132,25 @@ export function SubagentSessionsTable({
                       isClosed ? 'opacity-60' : ''
                     }`}
                   >
-                    <td className="max-w-[164px] px-3 py-2">
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span
-                          className="truncate font-mono text-[var(--text-primary)]"
-                          title={session.sessionId}
-                        >
-                          {session.sessionId}
-                        </span>
-                        <CopyButton text={session.sessionId} title="复制 session_id" />
+                    <td className="max-w-[200px] px-3 py-2">
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span
+                            className="truncate font-mono text-[var(--text-primary)]"
+                            title={session.sessionId}
+                          >
+                            {session.sessionId}
+                          </span>
+                          <CopyButton text={session.sessionId} title="复制 session_id" />
+                        </div>
+                        {session.title.length > 0 ? (
+                          <span
+                            className="truncate text-[11px] text-[var(--text-muted)]"
+                            title={session.title}
+                          >
+                            {session.title}
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-2.5 py-2 whitespace-nowrap">
@@ -184,6 +210,16 @@ export function SubagentSessionsTable({
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={session.conversationUrl === null}
+                          loading={inspectingId === session.sessionId}
+                          icon={<History size={12} aria-hidden="true" />}
+                          onClick={() => onInspectSession(session)}
+                        >
+                          历史
+                        </Button>
                         <Button
                           variant="secondary"
                           size="sm"

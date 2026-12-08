@@ -262,7 +262,7 @@ export function App() {
         />
       ) : null}
       {activePage === 'subagents' ? (
-        <SubagentsPage api={api} refreshSignal={counters.subagents} />
+        <SubagentsPage api={api} projects={projects} refreshSignal={counters.subagents} />
       ) : null}
       {activePage === 'plugins' ? <PluginsPage api={api} refreshSignal={counters.plugins} /> : null}
       {activePage === 'settings' ? (

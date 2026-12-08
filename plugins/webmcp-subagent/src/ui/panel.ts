@@ -8,8 +8,12 @@ import {
   type PluginPanelMetric,
   type PluginPanelSnapshot,
   type PluginPanelTableCell,
+  SubagentAttachInputSchema,
+  SubagentInspectInputSchema,
   SubagentRunInputSchema,
   SubagentSessionStatusSchema,
+  type SubagentWindowMode,
+  SubagentWindowModeSchema,
   WmcError,
 } from '@wmc/shared';
 import { WEBMCP_SUBAGENT_PLUGIN_ID } from '../constants.js';
@@ -36,6 +40,19 @@ function readOptionalString(
 function readOptionalBoolean(record: Record<string, unknown>, key: string): boolean | undefined {
   const value = record[key];
   return typeof value === 'boolean' ? value : undefined;
+}
+
+function readOptionalInt(record: Record<string, unknown>, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'number' && Number.isInteger(value)) {
+      return value;
+    }
+    if (typeof value === 'string' && /^\d+$/u.test(value.trim())) {
+      return Number.parseInt(value.trim(), 10);
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -220,7 +237,96 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
         if (sessionId === undefined) {
           throw new WmcError('INVALID_ARGUMENT', '缺少必填参数 sessionId。');
         }
-        return await service.pollSession(sessionId);
+        const live = readOptionalBoolean(payload, 'live');
+        const rawWindowMode = readOptionalString(payload, 'windowMode', 'window-mode');
+        let windowMode: SubagentWindowMode | undefined;
+        if (rawWindowMode !== undefined) {
+          const parsedWindow = SubagentWindowModeSchema.safeParse(rawWindowMode);
+          if (!parsedWindow.success) {
+            throw new WmcError('INVALID_ARGUMENT', `无效的窗口模式: "${rawWindowMode}"。`);
+          }
+          windowMode = parsedWindow.data;
+        }
+        return await service.pollSession(sessionId, { live, windowMode });
+      }
+      case 'attach_session': {
+        const normalized: Record<string, unknown> = {
+          project: readOptionalString(payload, 'project', 'projectAlias'),
+          conversation: readOptionalString(payload, 'conversation', 'conversationUrl', 'url', 'id'),
+        };
+        const provider = readOptionalString(payload, 'provider');
+        if (provider !== undefined) {
+          normalized.provider = provider;
+        }
+        const mode = readOptionalString(payload, 'mode');
+        if (mode !== undefined) {
+          normalized.mode = mode;
+        }
+        const model = readOptionalString(payload, 'model');
+        if (model !== undefined) {
+          normalized.model = model;
+        }
+        const title = readOptionalString(payload, 'title');
+        if (title !== undefined) {
+          normalized.title = title;
+        }
+        const sync = readOptionalBoolean(payload, 'sync');
+        if (sync !== undefined) {
+          normalized.sync = sync;
+        }
+        const maxMessages = readOptionalInt(payload, 'maxMessages', 'max-messages');
+        if (maxMessages !== undefined) {
+          normalized.maxMessages = maxMessages;
+        }
+        const windowMode = readOptionalString(payload, 'windowMode', 'window-mode');
+        if (windowMode !== undefined) {
+          normalized.windowMode = windowMode;
+        }
+
+        const parsed = SubagentAttachInputSchema.safeParse(normalized);
+        if (!parsed.success) {
+          throw new WmcError(
+            'INVALID_ARGUMENT',
+            `attach_session 参数无效: ${formatZodIssues(parsed.error.issues)}`,
+          );
+        }
+        return await service.attachSession(parsed.data);
+      }
+      case 'inspect_session': {
+        const normalized: Record<string, unknown> = {};
+        const sessionId = readOptionalString(payload, 'sessionId', 'session');
+        if (sessionId !== undefined) {
+          normalized.sessionId = sessionId;
+        }
+        const conversation = readOptionalString(payload, 'conversation', 'conversationUrl', 'url');
+        if (conversation !== undefined) {
+          normalized.conversation = conversation;
+        }
+        const provider = readOptionalString(payload, 'provider');
+        if (provider !== undefined) {
+          normalized.provider = provider;
+        }
+        const maxMessages = readOptionalInt(payload, 'maxMessages', 'max-messages');
+        if (maxMessages !== undefined) {
+          normalized.maxMessages = maxMessages;
+        }
+        const autoConfirm = readOptionalBoolean(payload, 'autoConfirm');
+        if (autoConfirm !== undefined) {
+          normalized.autoConfirm = autoConfirm;
+        }
+        const windowMode = readOptionalString(payload, 'windowMode', 'window-mode');
+        if (windowMode !== undefined) {
+          normalized.windowMode = windowMode;
+        }
+
+        const parsed = SubagentInspectInputSchema.safeParse(normalized);
+        if (!parsed.success) {
+          throw new WmcError(
+            'INVALID_ARGUMENT',
+            `inspect_session 参数无效: ${formatZodIssues(parsed.error.issues)}`,
+          );
+        }
+        return await service.inspectSession(parsed.data);
       }
       case 'list_sessions': {
         const filter: PluginSessionFilter = {};

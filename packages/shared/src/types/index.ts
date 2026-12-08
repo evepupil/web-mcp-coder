@@ -39,8 +39,14 @@ import type {
   SkillStatusResponseSchema,
   SkillTargetIdSchema,
   SkillTargetInfoSchema,
+  SubagentAttachInputSchema,
+  SubagentAttachResultSchema,
   SubagentConfigSchema,
+  SubagentConversationMessageSchema,
   SubagentExecutionModeSchema,
+  SubagentInspectInputSchema,
+  SubagentInspectResultSchema,
+  SubagentMessageRoleSchema,
   SubagentModelPreferenceSchema,
   SubagentPollResultSchema,
   SubagentProviderStatusSchema,
@@ -97,6 +103,12 @@ export type SubagentRunInput = z.infer<typeof SubagentRunInputSchema>;
 export type SubagentToolChange = z.infer<typeof SubagentToolChangeSchema>;
 export type SubagentRunResult = z.infer<typeof SubagentRunResultSchema>;
 export type SubagentPollResult = z.infer<typeof SubagentPollResultSchema>;
+export type SubagentMessageRole = z.infer<typeof SubagentMessageRoleSchema>;
+export type SubagentConversationMessage = z.infer<typeof SubagentConversationMessageSchema>;
+export type SubagentAttachInput = z.infer<typeof SubagentAttachInputSchema>;
+export type SubagentAttachResult = z.infer<typeof SubagentAttachResultSchema>;
+export type SubagentInspectInput = z.infer<typeof SubagentInspectInputSchema>;
+export type SubagentInspectResult = z.infer<typeof SubagentInspectResultSchema>;
 
 export type PluginPanelMetricTone = z.infer<typeof PluginPanelMetricToneSchema>;
 export type PluginPanelMetric = z.infer<typeof PluginPanelMetricSchema>;

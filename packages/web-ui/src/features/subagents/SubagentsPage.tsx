@@ -1,8 +1,13 @@
 import {
   DEFAULT_SUBAGENT_CONFIG,
+  type ProjectConfig,
+  type SubagentAttachResult,
+  SubagentAttachResultSchema,
   type SubagentConfig,
   SubagentConfigSchema,
   type SubagentExecutionMode,
+  type SubagentInspectResult,
+  SubagentInspectResultSchema,
   type SubagentProviderStatus,
   SubagentProviderStatusSchema,
   type SubagentSession,
@@ -19,11 +24,14 @@ import {
   useToast,
 } from '../../components/ui';
 import { extractErrorMessage, formatDateTime, formatInteger } from '../shared/format';
+import { AttachSessionDrawer, type AttachSessionFormValues } from './AttachSessionDrawer';
+import { SessionHistoryDrawer } from './SessionHistoryDrawer';
 import { SubagentControlCard } from './SubagentControlCard';
 import { SubagentSessionsTable } from './SubagentSessionsTable';
 
 export interface SubagentsPageProps {
   readonly api: WebUiApiClient;
+  readonly projects: readonly ProjectConfig[];
   readonly refreshSignal: number;
 }
 
@@ -47,7 +55,7 @@ function parseProviderList(raw: unknown): SubagentProviderStatus[] {
   return list;
 }
 
-export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
+export function SubagentsPage({ api, projects, refreshSignal }: SubagentsPageProps) {
   const { showToast } = useToast();
   const [config, setConfig] = useState<SubagentConfig>({ ...DEFAULT_SUBAGENT_CONFIG });
   const [providers, setProviders] = useState<SubagentProviderStatus[]>([]);
@@ -60,6 +68,13 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
   const [savingSetting, setSavingSetting] = useState<string | null>(null);
   const [openingSessionId, setOpeningSessionId] = useState<string | null>(null);
   const [closingSessionId, setClosingSessionId] = useState<string | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [inspectSession, setInspectSession] = useState<SubagentSession | null>(null);
+  const [inspectResult, setInspectResult] = useState<SubagentInspectResult | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+  const [inspectError, setInspectError] = useState<string | null>(null);
 
   const hasLoadedRef = useRef(false);
 
@@ -231,6 +246,87 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
     [api, loadAll, showToast],
   );
 
+  const handleInspectSession = useCallback(
+    async (session: SubagentSession) => {
+      setInspectSession(session);
+      setInspectError(null);
+      setInspectLoading(true);
+      if (inspectSession?.sessionId !== session.sessionId) {
+        setInspectResult(null);
+      }
+      try {
+        const raw = await api.invokePluginAction<unknown>(SUBAGENT_PLUGIN_ID, 'inspect_session', {
+          sessionId: session.sessionId,
+        });
+        const parsed = SubagentInspectResultSchema.safeParse(raw);
+        if (!parsed.success) {
+          throw new Error('服务端返回了无效的会话历史数据结构');
+        }
+        setInspectResult(parsed.data);
+        await loadAll(true);
+      } catch (err) {
+        const msg = extractErrorMessage(err, '同步网页会话历史失败');
+        setInspectError(msg);
+        showToast(msg, 'error');
+      } finally {
+        setInspectLoading(false);
+      }
+    },
+    [api, inspectSession?.sessionId, loadAll, showToast],
+  );
+
+  const handleAttachSubmit = useCallback(
+    async (values: AttachSessionFormValues) => {
+      setAttaching(true);
+      setAttachError(null);
+      try {
+        const payload: Record<string, unknown> = {
+          project: values.project,
+          conversation: values.conversation,
+          provider: config.defaultProvider,
+          mode: values.mode,
+          sync: values.sync,
+        };
+        if (values.title.length > 0) {
+          payload.title = values.title;
+        }
+        const raw = await api.invokePluginAction<unknown>(
+          SUBAGENT_PLUGIN_ID,
+          'attach_session',
+          payload,
+        );
+        const parsed = SubagentAttachResultSchema.safeParse(raw);
+        const result: SubagentAttachResult | null = parsed.success ? parsed.data : null;
+
+        setAttachOpen(false);
+        await loadAll(true);
+
+        if (result !== null) {
+          showToast(
+            result.alreadyExisted
+              ? `已复用已有会话 ${result.session.sessionId}`
+              : `已接管会话 ${result.session.sessionId}`,
+            'success',
+          );
+          if (result.inspection !== null) {
+            setInspectSession(result.session);
+            setInspectResult(result.inspection);
+            setInspectError(null);
+          }
+        } else {
+          showToast('已接管已有会话', 'success');
+        }
+      } catch (err) {
+        const msg = extractErrorMessage(err, '接管已有会话失败');
+        setAttachError(msg);
+        showToast(msg, 'error');
+      } finally {
+        setAttaching(false);
+      }
+    },
+    [api, config.defaultProvider, loadAll, showToast],
+  );
+
   const kpiItems = useMemo<KpiItem[]>(() => {
     const activeSessions = sessions.filter((item) => item.status !== 'closed');
     const runningCount = sessions.filter((item) => item.status === 'running').length;
@@ -323,9 +419,45 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
       <SubagentSessionsTable
         sessions={sessions}
         openingId={openingSessionId}
+        inspectingId={inspectLoading ? (inspectSession?.sessionId ?? null) : null}
         closingId={closingSessionId}
+        onOpenAttach={() => {
+          setAttachError(null);
+          setAttachOpen(true);
+        }}
+        onInspectSession={(session) => void handleInspectSession(session)}
         onOpenHeaded={(sessionId) => void handleOpenHeaded(sessionId)}
         onCloseSession={(sessionId) => void handleCloseSession(sessionId)}
+      />
+
+      <AttachSessionDrawer
+        open={attachOpen}
+        projects={projects}
+        defaultMode={config.defaultMode}
+        submitting={attaching}
+        error={attachError}
+        onClose={() => {
+          if (!attaching) {
+            setAttachOpen(false);
+          }
+        }}
+        onSubmit={(values) => void handleAttachSubmit(values)}
+      />
+
+      <SessionHistoryDrawer
+        session={inspectSession}
+        result={inspectResult}
+        loading={inspectLoading}
+        error={inspectError}
+        onClose={() => {
+          setInspectSession(null);
+          setInspectError(null);
+        }}
+        onRefresh={() => {
+          if (inspectSession !== null) {
+            void handleInspectSession(inspectSession);
+          }
+        }}
       />
     </div>
   );

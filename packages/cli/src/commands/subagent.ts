@@ -12,12 +12,19 @@ import type { Command } from 'commander';
 import { printJsonOrText } from '../formatters/output.js';
 import {
   renderGenericActionResult,
+  renderSubagentAttachResult,
+  renderSubagentInspectResult,
   renderSubagentPollResult,
   renderSubagentRunResult,
   renderSubagentSessions,
   renderSubagentStatus,
 } from '../formatters/subagent.js';
-import { connectDaemon, isJsonOutput, parsePositiveIntOption } from './context.js';
+import {
+  connectDaemon,
+  isJsonOutput,
+  parsePositiveIntOption,
+  readExplicitBooleanOption,
+} from './context.js';
 
 const SUBAGENT_PLUGIN_ID = 'webmcp-subagent';
 const DEFAULT_PROVIDER = 'gemini-web';
@@ -46,7 +53,30 @@ interface SubagentRunOptions {
 
 interface SubagentPollOptions {
   readonly wait?: boolean | undefined;
+  readonly live?: boolean | undefined;
   readonly interval?: string | undefined;
+  readonly headed?: boolean | undefined;
+  readonly headless?: boolean | undefined;
+}
+
+interface SubagentAttachOptions {
+  readonly project: string;
+  readonly provider?: string | undefined;
+  readonly mode?: string | undefined;
+  readonly model?: string | undefined;
+  readonly title?: string | undefined;
+  readonly sync?: boolean | undefined;
+  readonly maxMessages?: string | undefined;
+  readonly headed?: boolean | undefined;
+  readonly headless?: boolean | undefined;
+}
+
+interface SubagentInspectOptions {
+  readonly provider?: string | undefined;
+  readonly maxMessages?: string | undefined;
+  readonly autoConfirm?: boolean | undefined;
+  readonly headed?: boolean | undefined;
+  readonly headless?: boolean | undefined;
 }
 
 interface SubagentSessionsOptions {
@@ -176,21 +206,156 @@ export function registerSubagentCommand(program: Command): void {
     });
 
   subagent
+    .command('attach <conversation>')
+    .description('接管网页端已有对话（编号或链接）并登记进本地会话列表')
+    .requiredOption('--project <alias>', '绑定到的目标受管项目别名')
+    .option('-p, --provider <id>', '目标网页 Provider（默认 gemini-web）', DEFAULT_PROVIDER)
+    .option('-m, --mode <mode>', '执行模式（chat 对话 / task 云端沙箱任务）')
+    .option('--model <model>', '网页模型档位（default / auto / hydrogen / neon / carbon）')
+    .option('--title <title>', '自定义会话标题（留空时自动从网页提取）')
+    .option('--no-sync', '仅登记到本地列表，不立即打开网页同步历史')
+    .option('--max-messages <n>', '同步返回的历史问答条数上限（1-100，默认 20）')
+    .option('--headed', '本次同步以有头浏览器窗口运行')
+    .option('--headless', '本次同步以无头静默模式运行')
+    .action(async (conversation: string, options: SubagentAttachOptions, command: Command) => {
+      if (options.headed === true && options.headless === true) {
+        throw new WmcError('INVALID_ARGUMENT', '--headed 与 --headless 不能同时指定');
+      }
+
+      const windowMode: SubagentWindowMode | undefined =
+        options.headed === true ? 'headed' : options.headless === true ? 'headless' : undefined;
+      const mode = parseExecutionMode(options.mode);
+      const model = parseModelPreference(options.model);
+      const maxMessages =
+        options.maxMessages !== undefined
+          ? parsePositiveIntOption(options.maxMessages, '--max-messages', { min: 1, max: 100 })
+          : undefined;
+      const explicitSync = readExplicitBooleanOption(command, 'sync');
+
+      const payload: Record<string, unknown> = {
+        project: options.project.trim(),
+        conversation: conversation.trim(),
+        provider: options.provider?.trim() || DEFAULT_PROVIDER,
+      };
+      if (mode !== undefined) {
+        payload.mode = mode;
+      }
+      if (model !== undefined) {
+        payload.model = model;
+      }
+      if (options.title !== undefined && options.title.trim().length > 0) {
+        payload.title = options.title.trim();
+      }
+      if (explicitSync !== undefined) {
+        payload.sync = explicitSync;
+      }
+      if (maxMessages !== undefined) {
+        payload.maxMessages = maxMessages;
+      }
+      if (windowMode !== undefined) {
+        payload.windowMode = windowMode;
+      }
+
+      const asJson = isJsonOutput(command);
+      const { client } = await connectDaemon();
+      const result = await client.invokePluginAction<unknown>(
+        SUBAGENT_PLUGIN_ID,
+        'attach_session',
+        payload,
+      );
+
+      printJsonOrText(result, asJson, () => renderSubagentAttachResult(result));
+    });
+
+  subagent
+    .command('inspect <target>')
+    .description(
+      '只读打开网页抓取会话实时状态、进度与历史问答（支持本地会话 ID 或网页对话编号/链接）',
+    )
+    .option(
+      '-p, --provider <id>',
+      '按网页对话编号查看时的 Provider（默认 gemini-web）',
+      DEFAULT_PROVIDER,
+    )
+    .option('--max-messages <n>', '返回最近的历史问答条数上限（1-100，默认 20）')
+    .option('--auto-confirm', '顺手放行页面上挂起的权限或执行计划确认按钮（默认严格只读）')
+    .option('--headed', '本次查看以有头浏览器窗口运行')
+    .option('--headless', '本次查看以无头静默模式运行')
+    .action(async (target: string, options: SubagentInspectOptions, command: Command) => {
+      if (options.headed === true && options.headless === true) {
+        throw new WmcError('INVALID_ARGUMENT', '--headed 与 --headless 不能同时指定');
+      }
+
+      const trimmedTarget = target.trim();
+      const windowMode: SubagentWindowMode | undefined =
+        options.headed === true ? 'headed' : options.headless === true ? 'headless' : undefined;
+      const maxMessages =
+        options.maxMessages !== undefined
+          ? parsePositiveIntOption(options.maxMessages, '--max-messages', { min: 1, max: 100 })
+          : undefined;
+
+      const payload: Record<string, unknown> = trimmedTarget.startsWith('sess_')
+        ? { sessionId: trimmedTarget }
+        : {
+            conversation: trimmedTarget,
+            provider: options.provider?.trim() || DEFAULT_PROVIDER,
+          };
+
+      if (maxMessages !== undefined) {
+        payload.maxMessages = maxMessages;
+      }
+      if (options.autoConfirm === true) {
+        payload.autoConfirm = true;
+      }
+      if (windowMode !== undefined) {
+        payload.windowMode = windowMode;
+      }
+
+      const asJson = isJsonOutput(command);
+      const { client } = await connectDaemon();
+      const result = await client.invokePluginAction<unknown>(
+        SUBAGENT_PLUGIN_ID,
+        'inspect_session',
+        payload,
+      );
+
+      printJsonOrText(result, asJson, () => renderSubagentInspectResult(result));
+    });
+
+  subagent
     .command('poll <sessionId>')
     .description('查询指定子代理会话的执行进度与最终回复结果')
     .option('-w, --wait', '持续轮询直到该会话离开 running 状态')
+    .option('--live', '主动只读打开网页拉取最新进度与结果（适合追踪接管进来的运行中会话）')
     .option('--interval <ms>', '配合 --wait 使用的轮询间隔毫秒数（默认 3000）')
+    .option('--headed', '配合 --live 以有头浏览器窗口同步')
+    .option('--headless', '配合 --live 以无头静默模式同步')
     .action(async (sessionId: string, options: SubagentPollOptions, command: Command) => {
+      if (options.headed === true && options.headless === true) {
+        throw new WmcError('INVALID_ARGUMENT', '--headed 与 --headless 不能同时指定');
+      }
+
       const asJson = isJsonOutput(command);
       const intervalMs =
         options.interval !== undefined
           ? parsePositiveIntOption(options.interval, '--interval', { min: 500 })
           : DEFAULT_POLL_INTERVAL_MS;
-      const { client } = await connectDaemon();
+      const windowMode: SubagentWindowMode | undefined =
+        options.headed === true ? 'headed' : options.headless === true ? 'headless' : undefined;
+      const pollPayload: Record<string, unknown> = { sessionId };
+      if (options.live === true) {
+        pollPayload.live = true;
+      }
+      if (windowMode !== undefined) {
+        pollPayload.windowMode = windowMode;
+      }
 
-      let latestRaw = await client.invokePluginAction<unknown>(SUBAGENT_PLUGIN_ID, 'poll_session', {
-        sessionId,
-      });
+      const { client } = await connectDaemon();
+      let latestRaw = await client.invokePluginAction<unknown>(
+        SUBAGENT_PLUGIN_ID,
+        'poll_session',
+        pollPayload,
+      );
 
       if (options.wait === true) {
         let lastPrintedProgress: string | null = null;
@@ -205,9 +370,11 @@ export function registerSubagentCommand(program: Command): void {
             process.stderr.write(`[${sessionId}] ${progress}\n`);
           }
           await sleep(intervalMs);
-          latestRaw = await client.invokePluginAction<unknown>(SUBAGENT_PLUGIN_ID, 'poll_session', {
-            sessionId,
-          });
+          latestRaw = await client.invokePluginAction<unknown>(
+            SUBAGENT_PLUGIN_ID,
+            'poll_session',
+            pollPayload,
+          );
         }
       }
 

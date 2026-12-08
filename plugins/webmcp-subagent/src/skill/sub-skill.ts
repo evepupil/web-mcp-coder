@@ -45,6 +45,13 @@ platform behaviors so the main AI can dispatch reliable tasks and handle edge ca
 - **Recovery**:
   - On \`SUBAGENT_NOT_LOGGED_IN\` or unexpected login/CAPTCHA prompts, ask the user to run \`wmc subagent login\` (or retry with \`windowMode: "headed"\` / workbench "有头查看").
   - On \`SUBAGENT_BUSY\`, poll the active \`sessionId\` with \`subagent_poll\` instead of forcing a concurrent write on the same session.
+
+### D. Taking Over Existing Web Conversations & Read-Only Inspection
+- **Attach an existing Gemini Web chat/task**: When the user shares an existing Gemini conversation ID (for example \`976752fdcf02a9c1\`) or URL (\`https://gemini.google.com/app/976752fdcf02a9c1\`), call \`subagent_attach_session({ project, conversation })\` first.
+  - It normalizes the URL, deduplicates against active local sessions on the same project, registers a local \`sessionId\`, and by default (\`sync: true\`) opens the web page read-only to capture the real title, live running/idle status, pending confirmation state, and recent turn history.
+  - Once attached, pass the returned \`sessionId\` to \`subagent_run\` to seamlessly continue in the original conversation context without losing history.
+- **Read-only live inspection**: Call \`subagent_inspect_session({ sessionId })\` (or pass \`conversation\` directly to peek without registering) to fetch live generation status, \`hasPendingConfirm\`, \`progressText\`, and chronological \`messages\` from the browser without sending a prompt.
+- **Polling an externally running task**: For an attached conversation that is still running in Gemini Web (not started by the current daemon's queue), pass \`live: true\` to \`subagent_poll\` (or use \`wmc subagent poll <sessionId> --live --wait\`) so each poll reads fresh progress directly from the web page until completion.
 `;
 
 export function createSubagentSubSkill(): PluginSubSkillDefinition {

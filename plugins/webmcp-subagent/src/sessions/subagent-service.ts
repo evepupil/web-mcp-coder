@@ -2,8 +2,12 @@ import { join } from 'node:path';
 import type { PluginRuntimeContext, PluginSessionFilter } from '@wmc/plugin-sdk';
 import {
   DEFAULT_SUBAGENT_CONFIG,
+  type SubagentAttachInput,
+  type SubagentAttachResult,
   type SubagentConfig,
   SubagentConfigSchema,
+  type SubagentInspectInput,
+  type SubagentInspectResult,
   type SubagentPollResult,
   type SubagentProviderStatus,
   type SubagentRunInput,
@@ -22,6 +26,7 @@ import {
 import { PROFILES_DIR_NAME, WEBMCP_SUBAGENT_PLUGIN_ID } from '../constants.js';
 import type { ProviderRegistry, WebProvider } from '../providers/index.js';
 import { formatZodIssues, hasPersistedBrowserProfile } from './helpers.js';
+import { attachExistingSession, inspectSubagentSession } from './session-import.js';
 import { SessionTaskQueue } from './session-pool.js';
 import {
   type CompletedTurnMeta,
@@ -312,15 +317,34 @@ export class SubagentService {
     };
   }
 
-  public async pollSession(sessionId: string): Promise<SubagentPollResult> {
+  public async pollSession(
+    sessionId: string,
+    options?: {
+      readonly live?: boolean | undefined;
+      readonly windowMode?: SubagentWindowMode | undefined;
+    },
+  ): Promise<SubagentPollResult> {
     const trimmedId = sessionId.trim();
     if (trimmedId.length === 0) {
       throw new WmcError('INVALID_ARGUMENT', 'sessionId 不能为空。');
     }
 
-    const session = await this.ctx.sessions.get(trimmedId);
+    let session = await this.ctx.sessions.get(trimmedId);
     if (session === null) {
       throw new WmcError('INVALID_ARGUMENT', `未找到会话 "${trimmedId}"。`);
+    }
+
+    if (
+      options?.live === true &&
+      !this.taskQueue.isSessionBusy(trimmedId) &&
+      session.conversationUrl !== null &&
+      session.conversationUrl.trim().length > 0
+    ) {
+      await this.inspectSession({
+        sessionId: trimmedId,
+        windowMode: options.windowMode,
+      });
+      session = (await this.ctx.sessions.get(trimmedId)) ?? session;
     }
 
     const completedMeta = this.completedTurnMeta.get(trimmedId);
@@ -347,6 +371,16 @@ export class SubagentService {
       toolChanges: completedMeta !== undefined ? [...completedMeta.toolChanges] : [],
       lastActiveAt: session.lastActiveAt,
     };
+  }
+
+  public async attachSession(rawInput: SubagentAttachInput): Promise<SubagentAttachResult> {
+    const config = await this.getConfig();
+    return await attachExistingSession(this.createInspectDeps(config), rawInput);
+  }
+
+  public async inspectSession(rawInput: SubagentInspectInput): Promise<SubagentInspectResult> {
+    const config = await this.getConfig();
+    return await inspectSubagentSession(this.createInspectDeps(config), rawInput);
   }
 
   public async listSessions(filter?: PluginSessionFilter): Promise<SubagentSession[]> {
@@ -412,6 +446,21 @@ export class SubagentService {
 
   public async dispose(): Promise<void> {
     await this.browserPool.dispose();
+  }
+
+  private createInspectDeps(config: SubagentConfig) {
+    return {
+      ctx: this.ctx,
+      browserPool: this.browserPool,
+      taskQueue: this.taskQueue,
+      config,
+      resolveProvider: (providerId: string) => this.resolveProvider(providerId),
+      requireBrowser: (cfg: SubagentConfig) => this.requireBrowser(cfg),
+      onLoginStateObserved: (providerId: string, loggedIn: boolean, checkedAt: string) => {
+        this.loginStatusCache.set(providerId, { loggedIn, lastCheckedAt: checkedAt });
+      },
+      onSessionsChanged: () => this.broadcastSessions(),
+    };
   }
 
   private getProfileDir(providerId: string): string {

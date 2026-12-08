@@ -84,6 +84,65 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
         ],
       },
       {
+        name: 'attach',
+        description: '接管网页端已有对话（编号或链接）并登记到本地会话列表',
+        actionEndpoint: `${ACTION_BASE}/attach_session`,
+        method: 'POST',
+        options: [
+          {
+            flags: '--conversation <idOrUrl>',
+            description: '已有网页对话编号或完整链接',
+            required: true,
+          },
+          {
+            flags: '--project <alias>',
+            description: '绑定到的本地项目别名',
+            required: true,
+          },
+          {
+            flags: '-p, --provider <provider>',
+            description: '网页 Provider ID',
+          },
+          {
+            flags: '-m, --mode <mode>',
+            description: '执行模式（chat / task）',
+          },
+          {
+            flags: '--title <title>',
+            description: '自定义会话标题',
+          },
+          {
+            flags: '--no-sync',
+            description: '仅登记到本地，不立即打开网页同步历史',
+          },
+        ],
+      },
+      {
+        name: 'inspect',
+        description: '只读打开网页抓取会话实时状态、进度与历史问答记录',
+        actionEndpoint: `${ACTION_BASE}/inspect_session`,
+        method: 'POST',
+        options: [
+          {
+            flags: '-s, --session <sessionId>',
+            description: '已登记的本地会话 ID',
+          },
+          {
+            flags: '--conversation <idOrUrl>',
+            description: '未登记的网页对话编号或完整链接',
+          },
+          {
+            flags: '--max-messages <n>',
+            description: '返回最近的历史消息条数（默认 20）',
+          },
+          {
+            flags: '--auto-confirm',
+            description: '顺手点击挂起的权限或计划确认按钮',
+            defaultValue: false,
+          },
+        ],
+      },
+      {
         name: 'poll',
         description: '查询子代理会话的实时执行进度与最新回复结果',
         actionEndpoint: `${ACTION_BASE}/poll_session`,
@@ -93,6 +152,11 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
             flags: '-s, --session <sessionId>',
             description: '待查询的会话 ID',
             required: true,
+          },
+          {
+            flags: '--live',
+            description: '主动只读打开网页拉取最新进度与结果',
+            defaultValue: false,
           },
         ],
       },

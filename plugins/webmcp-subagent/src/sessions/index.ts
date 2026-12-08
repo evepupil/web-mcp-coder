@@ -10,6 +10,18 @@ export {
   buildSubagentPrompt,
 } from './prompt-builder.js';
 export {
+  type InspectSessionDeps,
+  type InspectSessionInternalOptions,
+  attachExistingSession,
+  buildImportedSessionFallbackTitle,
+  deriveSyncedProgressText,
+  deriveSyncedSessionStatus,
+  deriveSyncedSessionTitle,
+  findMatchingActiveSession,
+  inspectSubagentSession,
+  normalizeUrlForMatching,
+} from './session-import.js';
+export {
   IdleEvictionTracker,
   type IdleEvictionTrackerOptions,
   SessionTaskQueue,
