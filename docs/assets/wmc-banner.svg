@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" shape-rendering="crispEdges" role="img" aria-label="Web MCP Coder — 让网页版 Gemini 直连本机代码并化身可调度编程子代理">
+  <defs>
+    <style>
+      .sans { font-family: "Inter Tight", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Outer Frame (Gemini Periwinkle Sky + Cosmic Obsidian) -->
+  <rect x="0" y="0" width="1200" height="360" fill="#A8C7FA"/>
+  <rect x="1.5" y="1.5" width="1197" height="357" fill="none" stroke="#0B0F1A" stroke-width="3"/>
+
+  <!-- Top Status Strip -->
+  <rect x="0" y="0" width="1200" height="44" fill="#0B0F1A"/>
+  <text x="28" y="27" fill="#A8C7FA" font-size="13" font-weight="700" class="mono">[WEB MCP CODER // v0.1.0]</text>
+  <text x="278" y="27" fill="#F8FAFF" font-size="12" font-weight="500" class="mono">REMOTE CODING MCP · CF TUNNEL · WEBMCP-SUBAGENT</text>
+  <rect x="932" y="10" width="240" height="24" fill="#A8C7FA"/>
+  <text x="1052" y="26" text-anchor="middle" fill="#0B0F1A" font-size="12" font-weight="700" class="mono">WEB-MCP-CODER.PAGES.DEV</text>
+
+  <!-- Right Panel Background (Cosmic Obsidian) -->
+  <rect x="740" y="44" width="458.5" height="258" fill="#0B0F1A"/>
+  <line x1="740" y1="44" x2="740" y2="302" stroke="#0B0F1A" stroke-width="2"/>
+
+  <!-- Subtle 3x3 Matrix + Spark Watermark on Left Sky Panel -->
+  <g transform="translate(626, 62)" opacity="0.22" fill="#0B0F1A">
+    <rect x="0" y="0" width="20" height="20" fill="none" stroke="#0B0F1A" stroke-width="4"/>
+    <rect x="30" y="0" width="20" height="20" fill="none" stroke="#0B0F1A" stroke-width="4"/>
+    <rect x="0" y="30" width="20" height="20" fill="none" stroke="#0B0F1A" stroke-width="4"/>
+    <rect x="60" y="30" width="20" height="20" fill="none" stroke="#0B0F1A" stroke-width="4"/>
+    <rect x="60" y="60" width="20" height="20" fill="none" stroke="#0B0F1A" stroke-width="4"/>
+    <rect x="0" y="60" width="20" height="20"/>
+    <rect x="30" y="60" width="20" height="20"/>
+    <rect x="30" y="30" width="20" height="20"/>
+    <path d="M70 -4L74 6L84 10L74 14L70 24L66 14L56 10L66 6Z"/>
+  </g>
+
+  <!-- Crisp Pixel Bitmap Title: WEB MCP -->
+  <g transform="translate(40, 74) scale(2.15)" fill="#0B0F1A">
+    <rect x="0" y="0" width="10" height="4.04"/><rect x="25" y="0" width="10" height="4.04"/><rect x="40" y="0" width="35" height="4.04"/><rect x="80" y="0" width="30" height="4.04"/><rect x="140" y="0" width="10" height="4.04"/><rect x="165" y="0" width="10" height="4.04"/><rect x="185" y="0" width="25" height="4.04"/><rect x="220" y="0" width="30" height="4.04"/><rect x="0" y="4" width="10" height="4.04"/><rect x="25" y="4" width="10" height="4.04"/><rect x="40" y="4" width="35" height="4.04"/><rect x="80" y="4" width="35" height="4.04"/><rect x="140" y="4" width="15" height="4.04"/><rect x="160" y="4" width="15" height="4.04"/><rect x="180" y="4" width="35" height="4.04"/><rect x="220" y="4" width="35" height="4.04"/><rect x="0" y="8" width="10" height="4.04"/><rect x="25" y="8" width="10" height="4.04"/><rect x="40" y="8" width="10" height="4.04"/><rect x="80" y="8" width="10" height="4.04"/><rect x="105" y="8" width="10" height="4.04"/><rect x="140" y="8" width="35" height="4.04"/><rect x="180" y="8" width="10" height="4.04"/><rect x="220" y="8" width="10" height="4.04"/><rect x="245" y="8" width="10" height="4.04"/><rect x="0" y="12" width="10" height="4.04"/><rect x="25" y="12" width="10" height="4.04"/><rect x="40" y="12" width="30" height="4.04"/><rect x="80" y="12" width="30" height="4.04"/><rect x="140" y="12" width="10" height="4.04"/><rect x="155" y="12" width="5" height="4.04"/><rect x="165" y="12" width="10" height="4.04"/><rect x="180" y="12" width="10" height="4.04"/><rect x="220" y="12" width="35" height="4.04"/><rect x="0" y="16" width="10" height="4.04"/><rect x="15" y="16" width="5" height="4.04"/><rect x="25" y="16" width="10" height="4.04"/><rect x="40" y="16" width="30" height="4.04"/><rect x="80" y="16" width="30" height="4.04"/><rect x="140" y="16" width="10" height="4.04"/><rect x="165" y="16" width="10" height="4.04"/><rect x="180" y="16" width="10" height="4.04"/><rect x="220" y="16" width="30" height="4.04"/><rect x="0" y="20" width="10" height="4.04"/><rect x="15" y="20" width="5" height="4.04"/><rect x="25" y="20" width="10" height="4.04"/><rect x="40" y="20" width="10" height="4.04"/><rect x="80" y="20" width="10" height="4.04"/><rect x="105" y="20" width="10" height="4.04"/><rect x="140" y="20" width="10" height="4.04"/><rect x="165" y="20" width="10" height="4.04"/><rect x="180" y="20" width="10" height="4.04"/><rect x="220" y="20" width="10" height="4.04"/><rect x="0" y="24" width="35" height="4.04"/><rect x="40" y="24" width="10" height="4.04"/><rect x="80" y="24" width="10" height="4.04"/><rect x="105" y="24" width="10" height="4.04"/><rect x="140" y="24" width="10" height="4.04"/><rect x="165" y="24" width="10" height="4.04"/><rect x="180" y="24" width="10" height="4.04"/><rect x="220" y="24" width="10" height="4.04"/><rect x="0" y="28" width="15" height="4.04"/><rect x="20" y="28" width="15" height="4.04"/><rect x="40" y="28" width="35" height="4.04"/><rect x="80" y="28" width="35" height="4.04"/><rect x="140" y="28" width="10" height="4.04"/><rect x="165" y="28" width="10" height="4.04"/><rect x="180" y="28" width="35" height="4.04"/><rect x="220" y="28" width="10" height="4.04"/><rect x="0" y="32" width="10" height="4.04"/><rect x="25" y="32" width="10" height="4.04"/><rect x="40" y="32" width="35" height="4.04"/><rect x="80" y="32" width="30" height="4.04"/><rect x="140" y="32" width="10" height="4.04"/><rect x="165" y="32" width="10" height="4.04"/><rect x="185" y="32" width="25" height="4.04"/><rect x="220" y="32" width="10" height="4.04"/>
+  </g>
+
+  <!-- Left Panel Headline & Subcopy -->
+  <text x="40" y="216" fill="#0B0F1A" font-size="24" font-weight="700" class="sans">让网页版 Gemini 直连本机代码，并化身可调度子代理</text>
+  <text x="40" y="250" fill="#0B0F1A" font-size="14" font-weight="500" class="sans">双端口物理隔离 + 四档权限沙箱 + Cloudflare Tunnel + OAuth 2.1 + Chat/Work 子代理闭环</text>
+  <rect x="40" y="268" width="16" height="6" fill="#1E5CE6"/>
+  <rect x="60" y="268" width="16" height="6" fill="#8E75FF"/>
+  <rect x="80" y="268" width="16" height="6" fill="#E86B92"/>
+  <rect x="100" y="268" width="16" height="6" fill="#24C1E0"/>
+
+  <!-- Right Panel: 3 Spec Rows (Cosmic Surface) -->
+  <!-- Row 1 -->
+  <rect x="762" y="64" width="12" height="12" fill="#24C1E0"/>
+  <text x="784" y="75" fill="#24C1E0" font-size="13" font-weight="700" class="mono">01 / REMOTE CODING MCP</text>
+  <text x="762" y="102" fill="#F8FAFF" font-size="14" font-weight="500" class="sans">10 个项目工具 · 四档权限 · realpath 防越界</text>
+  <line x1="740" y1="130" x2="1198.5" y2="130" stroke="#1E273B" stroke-width="2"/>
+
+  <!-- Row 2 -->
+  <rect x="762" y="150" width="12" height="12" fill="#8E75FF"/>
+  <text x="784" y="161" fill="#A8C7FA" font-size="13" font-weight="700" class="mono">02 / CF TUNNEL + OAUTH 2.1</text>
+  <text x="762" y="188" fill="#F8FAFF" font-size="14" font-weight="500" class="sans">Quick / Named 双模隧道 · PKCE &amp; URL 密钥轮换</text>
+  <line x1="740" y1="216" x2="1198.5" y2="216" stroke="#1E273B" stroke-width="2"/>
+
+  <!-- Row 3 -->
+  <rect x="762" y="236" width="12" height="12" fill="#E86B92"/>
+  <text x="784" y="247" fill="#E86B92" font-size="13" font-weight="700" class="mono">03 / WEBMCP-SUBAGENT</text>
+  <text x="762" y="274" fill="#F8FAFF" font-size="14" font-weight="500" class="sans">Chat / Work 双模式 · 接管既有对话 · 自动放行确认</text>
+
+  <!-- Bottom Protocol Bar (Crisp Paper Surface) -->
+  <rect x="1.5" y="302" width="1197" height="56.5" fill="#F8FAFF"/>
+  <line x1="0" y1="302" x2="1200" y2="302" stroke="#0B0F1A" stroke-width="2"/>
+
+  <rect x="28" y="316" width="16" height="28" fill="#1E5CE6"/>
+  <text x="54" y="335" fill="#0B0F1A" font-size="13" font-weight="700" class="mono">REMOTE MCP (10 TOOLS)</text>
+
+  <line x1="286" y1="302" x2="286" y2="358.5" stroke="#0B0F1A" stroke-width="2"/>
+  <rect x="310" y="316" width="16" height="28" fill="#24C1E0"/>
+  <text x="336" y="335" fill="#0B0F1A" font-size="13" font-weight="700" class="mono">LOCAL MCP (8 TOOLS)</text>
+
+  <line x1="564" y1="302" x2="564" y2="358.5" stroke="#0B0F1A" stroke-width="2"/>
+  <rect x="588" y="316" width="16" height="28" fill="#8E75FF"/>
+  <text x="614" y="335" fill="#0B0F1A" font-size="13" font-weight="700" class="mono">TAURI V2 + WMC CLI</text>
+
+  <line x1="840" y1="302" x2="840" y2="358.5" stroke="#0B0F1A" stroke-width="2"/>
+  <rect x="864" y="316" width="16" height="28" fill="#E86B92"/>
+  <text x="890" y="335" fill="#0B0F1A" font-size="13" font-weight="700" class="mono">GEMINI CHAT &amp; WORK</text>
+</svg>

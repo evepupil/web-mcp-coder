@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" shape-rendering="crispEdges" role="img" aria-label="Web MCP Coder 系统架构图">
+  <defs>
+    <style>
+      .sans { font-family: "Inter Tight", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Outer Cosmic Canvas -->
+  <rect x="0" y="0" width="1200" height="500" fill="#0B0F1A"/>
+  <rect x="1.5" y="1.5" width="1197" height="497" fill="none" stroke="#2A344B" stroke-width="3"/>
+
+  <!-- Top Header Strip (Gemini Periwinkle Sky) -->
+  <rect x="0" y="0" width="1200" height="44" fill="#A8C7FA"/>
+  <line x1="0" y1="44" x2="1200" y2="44" stroke="#0B0F1A" stroke-width="2"/>
+  <text x="28" y="27" fill="#0B0F1A" font-size="13" font-weight="700" class="mono">ARCHITECTURE // 双端口物理隔离 × 四档权限沙箱 × CF TUNNEL × WEBMCP-SUBAGENT</text>
+  <rect x="988" y="11" width="184" height="22" fill="#0B0F1A"/>
+  <text x="1080" y="26" text-anchor="middle" fill="#A8C7FA" font-size="11" font-weight="700" class="mono">17881 PUBLIC / 17880 CTRL</text>
+
+  <!-- Subtle Hairline Grid Backdrop -->
+  <line x1="304" y1="44" x2="304" y2="500" stroke="#1E273B" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="600" y1="44" x2="600" y2="500" stroke="#1E273B" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="896" y1="44" x2="896" y2="500" stroke="#1E273B" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Column Headers -->
+  <g>
+    <rect x="24" y="64" width="252" height="32" fill="#131A2B" stroke="#2A344B" stroke-width="1"/>
+    <text x="36" y="85" fill="#A8C7FA" font-size="12" font-weight="700" class="mono">01 / 云端网页与本地控制端</text>
+
+    <rect x="324" y="64" width="252" height="32" fill="#131A2B" stroke="#2A344B" stroke-width="1"/>
+    <text x="336" y="85" fill="#4285F4" font-size="12" font-weight="700" class="mono">02 / 双端口物理隔离网关</text>
+
+    <rect x="624" y="64" width="252" height="32" fill="#131A2B" stroke="#2A344B" stroke-width="1"/>
+    <text x="636" y="85" fill="#8E75FF" font-size="12" font-weight="700" class="mono">03 / 安全沙箱、隧道与审计</text>
+
+    <rect x="924" y="64" width="252" height="32" fill="#131A2B" stroke="#2A344B" stroke-width="1"/>
+    <text x="936" y="85" fill="#E86B92" font-size="12" font-weight="700" class="mono">04 / 插件内核与受控浏览器</text>
+  </g>
+
+  <!-- COLUMN 1: CLIENTS -->
+  <g>
+    <rect x="24" y="114" width="252" height="104" fill="#A8C7FA" stroke="#0B0F1A" stroke-width="2"/>
+    <rect x="24" y="114" width="8" height="104" fill="#1E5CE6"/>
+    <text x="44" y="142" fill="#0B0F1A" font-size="15" font-weight="700" class="sans">Gemini 网页版 (Cloud)</text>
+    <text x="44" y="166" fill="#1C2742" font-size="12" font-weight="600" class="sans">Chat 对话 &amp; Task Work 沙箱</text>
+    <text x="44" y="188" fill="#1C2742" font-size="11" class="mono">官方远程 MCP (HTTPS / OAuth 2.1)</text>
+    <text x="44" y="206" fill="#0B0F1A" font-size="11" font-weight="700" class="mono">gemini.google.com</text>
+
+    <rect x="24" y="234" width="252" height="104" fill="#131A2B" stroke="#2A344B" stroke-width="1.5"/>
+    <rect x="24" y="234" width="8" height="104" fill="#24C1E0"/>
+    <text x="44" y="262" fill="#F8FAFF" font-size="15" font-weight="700" class="sans">本机主控 AI Agent</text>
+    <text x="44" y="286" fill="#BAC7E0" font-size="12" class="sans">Antigravity · Claude Code · Cursor</text>
+    <text x="44" y="308" fill="#24C1E0" font-size="11" class="mono">wmc mcp-local (Stdio 桥接)</text>
+    <text x="44" y="326" fill="#8FA2C7" font-size="11" class="mono">挂载 web-mcp-coder Skill</text>
+
+    <rect x="24" y="354" width="252" height="104" fill="#131A2B" stroke="#2A344B" stroke-width="1.5"/>
+    <rect x="24" y="354" width="8" height="104" fill="#22B573"/>
+    <text x="44" y="382" fill="#F8FAFF" font-size="15" font-weight="700" class="sans">双端控制面实时同步</text>
+    <text x="44" y="406" fill="#BAC7E0" font-size="12" class="sans">Tauri v2 桌面端 + wmc CLI</text>
+    <text x="44" y="428" fill="#22B573" font-size="11" class="mono">REST API + WebSocket 实时流</text>
+    <text x="44" y="446" fill="#8FA2C7" font-size="11" class="mono">关窗隐藏托盘 · 守护不中断</text>
+  </g>
+
+  <!-- COLUMN 2: DUAL-PORT ISOLATION -->
+  <g>
+    <rect x="324" y="114" width="252" height="164" fill="#131A2B" stroke="#4285F4" stroke-width="1.5"/>
+    <rect x="324" y="114" width="252" height="28" fill="#4285F4"/>
+    <text x="338" y="133" fill="#0B0F1A" font-size="12" font-weight="700" class="mono">PUBLIC PORT · 127.0.0.1:17881</text>
+    <text x="338" y="164" fill="#F8FAFF" font-size="13" font-weight="700" class="mono">PublicServer (唯一入隧道端口)</text>
+    <text x="338" y="188" fill="#BAC7E0" font-size="12" class="sans">Streamable HTTP (/mcp) + SSE</text>
+    <text x="338" y="210" fill="#BAC7E0" font-size="12" class="sans">自托管 OAuth 2.1 PKCE 授权中心</text>
+    <text x="338" y="232" fill="#BAC7E0" font-size="12" class="sans">/mcp/:secret 与 Bearer 恒时比对</text>
+    <text x="338" y="258" fill="#A8C7FA" font-size="11" class="mono">10 个项目编码 MCP 工具 · 绝不透出管理口</text>
+
+    <rect x="324" y="294" width="252" height="164" fill="#131A2B" stroke="#24C1E0" stroke-width="1.5"/>
+    <rect x="324" y="294" width="252" height="28" fill="#24C1E0"/>
+    <text x="338" y="313" fill="#0B0F1A" font-size="12" font-weight="700" class="mono">INTERNAL PORT · 127.0.0.1:17880</text>
+    <text x="338" y="344" fill="#F8FAFF" font-size="13" font-weight="700" class="mono">InternalServer (严禁暴露公网)</text>
+    <text x="338" y="368" fill="#BAC7E0" font-size="12" class="sans">项目管理 / 隧道启停 / 轮换密钥</text>
+    <text x="338" y="390" fill="#BAC7E0" font-size="12" class="sans">本地主控 MCP (/local-mcp) 8 工具</text>
+    <text x="338" y="412" fill="#BAC7E0" font-size="12" class="sans">WebSocket /ws 毫秒日志推送流</text>
+    <text x="338" y="438" fill="#24C1E0" font-size="11" class="mono">仅限本机回环 · 承载桌面端静态资源</text>
+  </g>
+
+  <!-- COLUMN 3: SANDBOX, TUNNEL, STORAGE -->
+  <g>
+    <rect x="624" y="114" width="252" height="104" fill="#131A2B" stroke="#8E75FF" stroke-width="1.5"/>
+    <rect x="624" y="114" width="252" height="28" fill="#8E75FF"/>
+    <text x="638" y="133" fill="#0B0F1A" font-size="12" font-weight="700" class="mono">CLOUDFLARE TUNNEL</text>
+    <text x="638" y="164" fill="#F8FAFF" font-size="13" font-weight="600" class="sans">Quick 临时域名 (*.trycloudflare.com)</text>
+    <text x="638" y="186" fill="#BAC7E0" font-size="12" class="sans">Named 固定 Token 绑定自定义域名</text>
+    <text x="638" y="205" fill="#A8C7FA" font-size="11" class="mono">默认 http2 传输 · 断线指数退避重连</text>
+
+    <rect x="624" y="234" width="252" height="104" fill="#F8FAFF" stroke="#0B0F1A" stroke-width="2"/>
+    <rect x="624" y="234" width="252" height="28" fill="#0B0F1A"/>
+    <text x="638" y="253" fill="#A8C7FA" font-size="12" font-weight="700" class="mono">SANDBOX &amp; 4-TIER GUARD</text>
+    <text x="638" y="284" fill="#0B0F1A" font-size="13" font-weight="700" class="sans">默认仅开 Read + Write，禁删改/命令</text>
+    <text x="638" y="306" fill="#2A344B" font-size="12" class="sans">realpath 祖先追溯防 ../ 与符号链接逃逸</text>
+    <text x="638" y="325" fill="#1E5CE6" font-size="11" font-weight="700" class="mono">atomicWrite + Unified Diff 精确替换</text>
+
+    <rect x="624" y="354" width="252" height="104" fill="#131A2B" stroke="#2A344B" stroke-width="1.5"/>
+    <rect x="624" y="354" width="252" height="28" fill="#22B573"/>
+    <text x="638" y="373" fill="#0B0F1A" font-size="12" font-weight="700" class="mono">AUDIT &amp; SQLITE WAL</text>
+    <text x="638" y="404" fill="#F8FAFF" font-size="13" font-weight="600" class="sans">全链路毫秒计时器 + 越界拦截审计</text>
+    <text x="638" y="426" fill="#BAC7E0" font-size="12" class="sans">node:sqlite (WAL) + 原子 config.json</text>
+    <text x="638" y="445" fill="#22B573" font-size="11" class="mono">~/.web-mcp-coder/ (WMC_HOME 可覆盖)</text>
+  </g>
+
+  <!-- COLUMN 4: PLUGIN HOST & SUBAGENT -->
+  <g>
+    <rect x="924" y="114" width="252" height="164" fill="#131A2B" stroke="#E86B92" stroke-width="1.5"/>
+    <rect x="924" y="114" width="252" height="28" fill="#E86B92"/>
+    <text x="938" y="133" fill="#0B0F1A" font-size="12" font-weight="700" class="mono">PLUGIN HOST &amp; SUBAGENT</text>
+    <text x="938" y="164" fill="#F8FAFF" font-size="13" font-weight="700" class="mono">webmcp-subagent</text>
+    <text x="938" y="188" fill="#BAC7E0" font-size="12" class="sans">支持 chat 同步 &amp; task (Work) 异步</text>
+    <text x="938" y="210" fill="#BAC7E0" font-size="12" class="sans">sessionId 复用 / 接管已有网页对话</text>
+    <text x="938" y="232" fill="#BAC7E0" font-size="12" class="sans">只读 inspect + 实时 live 轮询</text>
+    <text x="938" y="258" fill="#E86B92" font-size="11" class="mono">自动汇总本轮本机 MCP 改动列表</text>
+
+    <rect x="924" y="294" width="252" height="164" fill="#A8C7FA" stroke="#0B0F1A" stroke-width="2"/>
+    <rect x="924" y="294" width="252" height="28" fill="#0B0F1A"/>
+    <text x="938" y="313" fill="#A8C7FA" font-size="12" font-weight="700" class="mono">DUAL-STAGE CHROME / EDGE</text>
+    <text x="938" y="344" fill="#0B0F1A" font-size="13" font-weight="700" class="sans">1. 原生无自动化标记窗口登录</text>
+    <text x="938" y="368" fill="#1C2742" font-size="12" font-weight="600" class="sans">绕过 Google 风控 · 持久化 Profile</text>
+    <text x="938" y="392" fill="#0B0F1A" font-size="13" font-weight="700" class="sans">2. Playwright 多标签会话池</text>
+    <text x="938" y="416" fill="#1C2742" font-size="12" font-weight="600" class="sans">自动点击「允许运行」· 有头/无头热切</text>
+    <text x="938" y="440" fill="#1E5CE6" font-size="11" font-weight="700" class="mono">空闲 15 分钟休眠 · 按 URL 秒恢复</text>
+  </g>
+
+  <!-- Connectors -->
+  <g stroke="#A8C7FA" stroke-width="2" fill="none">
+    <line x1="276" y1="166" x2="320" y2="166"/>
+    <line x1="276" y1="286" x2="320" y2="286"/>
+    <line x1="276" y1="406" x2="320" y2="406"/>
+
+    <line x1="576" y1="166" x2="620" y2="166"/>
+    <line x1="576" y1="286" x2="620" y2="286"/>
+    <line x1="576" y1="406" x2="620" y2="406"/>
+
+    <line x1="876" y1="196" x2="920" y2="196"/>
+    <line x1="876" y1="376" x2="920" y2="376"/>
+  </g>
+
+  <!-- Arrowheads -->
+  <g fill="#A8C7FA">
+    <rect x="316" y="162" width="6" height="8"/>
+    <rect x="316" y="282" width="6" height="8"/>
+    <rect x="316" y="402" width="6" height="8"/>
+    <rect x="616" y="162" width="6" height="8"/>
+    <rect x="616" y="282" width="6" height="8"/>
+    <rect x="616" y="402" width="6" height="8"/>
+    <rect x="916" y="192" width="6" height="8"/>
+    <rect x="916" y="372" width="6" height="8"/>
+  </g>
+</svg>

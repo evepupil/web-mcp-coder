@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Web MCP Coder Logo">
+  <defs>
+    <linearGradient id="wmc-gemini-spark" x1="40" y1="10" x2="54" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A8C7FA"/>
+      <stop offset="50%" stop-color="#8E75FF"/>
+      <stop offset="100%" stop-color="#E86B92"/>
+    </linearGradient>
+  </defs>
+  <!-- Cosmic Obsidian Frame (SingTail 3x3 grid style + Gemini palette) -->
+  <rect x="2" y="2" width="60" height="60" rx="3" fill="#0B0F1A" stroke="#2A344B" stroke-width="2"/>
+  <!-- Inactive 3x3 matrix slots -->
+  <rect x="12" y="12" width="10" height="10" rx="1" stroke="#252F47" stroke-width="2"/>
+  <rect x="27" y="12" width="10" height="10" rx="1" stroke="#252F47" stroke-width="2"/>
+  <rect x="12" y="27" width="10" height="10" rx="1" stroke="#252F47" stroke-width="2"/>
+  <rect x="42" y="27" width="10" height="10" rx="1" stroke="#252F47" stroke-width="2"/>
+  <rect x="42" y="42" width="10" height="10" rx="1" stroke="#252F47" stroke-width="2"/>
+  <!-- Routed MCP & Cloudflare Tunnel path -->
+  <path d="M22 47H27M32 42V37" stroke="#F8FAFF" stroke-width="3.2"/>
+  <path d="M36 28L42.5 21.5" stroke="#A8C7FA" stroke-width="3.4" stroke-linecap="square"/>
+  <!-- Active nodes: Local Sandbox (Cyan) -> Coding MCP (Blue) -> Tunnel Bridge (Violet) -->
+  <rect x="12" y="42" width="10" height="10" rx="1" fill="#24C1E0"/>
+  <rect x="27" y="42" width="10" height="10" rx="1" fill="#4285F4"/>
+  <rect x="27" y="27" width="10" height="10" rx="1" fill="#8E75FF"/>
+  <!-- Gemini 4-point Spark Target -->
+  <path d="M47 9.5C47.4 14 50 16.6 54.5 17C50 17.4 47.4 20 47 24.5C46.6 20 44 17.4 39.5 17C44 16.6 46.6 14 47 9.5Z" fill="url(#wmc-gemini-spark)"/>
+  <rect x="45.5" y="15.5" width="3" height="3" rx="0.5" fill="#F8FAFF"/>
+</svg>

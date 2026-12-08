@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
 const SIZE = 1024;
+const SCALE = SIZE / 64; // 16px per SVG unit
 
 function buildCrcTable() {
   const table = new Uint32Array(256);
@@ -71,7 +72,7 @@ function clamp01(value) {
   return value;
 }
 
-function smoothCoverage(dist, feather = 1.25) {
+function smoothCoverage(dist, feather = 1.5) {
   return clamp01(0.5 - dist / feather);
 }
 
@@ -93,8 +94,33 @@ function segmentSdf(px, py, ax, ay, bx, by, radius) {
   return Math.hypot(pax - bax * t, pay - bay * t) - radius;
 }
 
-function circleSdf(px, py, cx, cy, radius) {
-  return Math.hypot(px - cx, py - cy) - radius;
+function squareSegmentSdf(px, py, ax, ay, bx, by, halfWidth) {
+  const mx = (ax + bx) * 0.5;
+  const my = (ay + by) * 0.5;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = Math.hypot(dx, dy);
+  const ux = dx / len;
+  const uy = dy / len;
+  const vx = -uy;
+  const vy = ux;
+  const rx = px - mx;
+  const ry = py - my;
+  const projU = Math.abs(rx * ux + ry * uy) - len * 0.5;
+  const projV = Math.abs(rx * vx + ry * vy) - halfWidth;
+  return Math.hypot(Math.max(projU, 0), Math.max(projV, 0)) + Math.min(Math.max(projU, projV), 0);
+}
+
+function geminiSparkSdf(px, py, cx, cy, radius) {
+  const box = roundedBoxSdf(px, py, cx, cy, radius, radius, 0);
+  const cornerDist = radius * 1.0;
+  const cutRadius = radius * 0.96;
+  const c1 = Math.hypot(px - (cx - cornerDist), py - (cy - cornerDist)) - cutRadius;
+  const c2 = Math.hypot(px - (cx + cornerDist), py - (cy - cornerDist)) - cutRadius;
+  const c3 = Math.hypot(px - (cx - cornerDist), py - (cy + cornerDist)) - cutRadius;
+  const c4 = Math.hypot(px - (cx + cornerDist), py - (cy + cornerDist)) - cutRadius;
+  const cut = Math.min(c1, c2, c3, c4);
+  return Math.max(box, -cut);
 }
 
 function blendOver(dst, idx, r, g, b, alpha) {
@@ -110,18 +136,38 @@ function blendOver(dst, idx, r, g, b, alpha) {
   dst[idx + 3] = Math.round(outA * 255);
 }
 
+function lerpColor(c1, c2, t) {
+  const k = clamp01(t);
+  return [
+    Math.round(c1[0] * (1 - k) + c2[0] * k),
+    Math.round(c1[1] * (1 - k) + c2[1] * k),
+    Math.round(c1[2] * (1 - k) + c2[2] * k),
+  ];
+}
+
+const INACTIVE_CELLS = [
+  [17 * SCALE, 17 * SCALE],
+  [32 * SCALE, 17 * SCALE],
+  [17 * SCALE, 32 * SCALE],
+  [47 * SCALE, 32 * SCALE],
+  [47 * SCALE, 47 * SCALE],
+];
+
+const ACTIVE_CELLS = [
+  { cx: 17 * SCALE, cy: 47 * SCALE, color: [36, 193, 224] }, // #24C1E0 Cyan
+  { cx: 32 * SCALE, cy: 47 * SCALE, color: [66, 133, 244] }, // #4285F4 Blue
+  { cx: 32 * SCALE, cy: 32 * SCALE, color: [142, 117, 255] }, // #8E75FF Violet
+];
+
 function renderIconRgba() {
   const rgba = Buffer.alloc(SIZE * SIZE * 4);
   const center = SIZE / 2;
-  const halfBox = 448;
-  const cornerRadius = 216;
+  const halfBox = 472;
+  const cornerRadius = 120;
+  const cellHalf = 5 * SCALE; // 80
+  const cellRadius = 16;
 
   for (let y = 0; y < SIZE; y++) {
-    const t = y / (SIZE - 1);
-    const bgR = Math.round(6 * (1 - t) + 4 * t);
-    const bgG = Math.round(166 * (1 - t) + 120 * t);
-    const bgB = Math.round(118 * (1 - t) + 87 * t);
-
     for (let x = 0; x < SIZE; x++) {
       const idx = (y * SIZE + x) * 4;
       const px = x + 0.5;
@@ -133,25 +179,78 @@ function renderIconRgba() {
         continue;
       }
 
-      blendOver(rgba, idx, bgR, bgG, bgB, boxAlpha);
+      // Cosmic Obsidian background (#0B0F1A)
+      blendOver(rgba, idx, 11, 15, 26, boxAlpha);
 
-      // Subtle inner edge highlight to echo clean Magpie card borders
-      const innerRimDist = Math.abs(boxDist + 7) - 3;
-      const rimAlpha = smoothCoverage(innerRimDist, 1.5) * 0.16 * boxAlpha;
+      // Subtle architectural frame border (#2A344B)
+      const rimDist = Math.abs(boxDist + 16) - 14;
+      const rimAlpha = smoothCoverage(rimDist, 1.5) * boxAlpha;
       if (rimAlpha > 0) {
-        blendOver(rgba, idx, 255, 255, 255, rimAlpha);
+        blendOver(rgba, idx, 42, 52, 75, rimAlpha);
       }
 
-      // Crisp geometric ">_" prompt + remote link dot in white
-      const upperChevron = segmentSdf(px, py, 272, 344, 468, 492, 38);
-      const lowerChevron = segmentSdf(px, py, 468, 492, 272, 640, 38);
-      const underscoreBar = segmentSdf(px, py, 514, 648, 728, 648, 36);
-      const pulseNode = circleSdf(px, py, 724, 356, 46);
-      const glyphDist = Math.min(upperChevron, lowerChevron, underscoreBar, pulseNode);
-      const glyphAlpha = smoothCoverage(glyphDist, 1.6) * boxAlpha;
+      // Inactive 3x3 grid slots (#252F47 stroke)
+      for (const [cx, cy] of INACTIVE_CELLS) {
+        const cellDist = roundedBoxSdf(px, py, cx, cy, cellHalf, cellHalf, cellRadius);
+        const strokeDist = Math.abs(cellDist + 14) - 14;
+        const alpha = smoothCoverage(strokeDist, 1.5) * boxAlpha;
+        if (alpha > 0) {
+          blendOver(rgba, idx, 37, 47, 71, alpha);
+        }
+      }
 
-      if (glyphAlpha > 0) {
-        blendOver(rgba, idx, 255, 255, 255, glyphAlpha);
+      // Orthogonal connectors (#F8FAFF)
+      const hConn = segmentSdf(px, py, 22 * SCALE, 47 * SCALE, 27 * SCALE, 47 * SCALE, 24);
+      const vConn = segmentSdf(px, py, 32 * SCALE, 42 * SCALE, 32 * SCALE, 37 * SCALE, 24);
+      const connAlpha = smoothCoverage(Math.min(hConn, vConn), 1.5) * boxAlpha;
+      if (connAlpha > 0) {
+        blendOver(rgba, idx, 248, 250, 255, connAlpha);
+      }
+
+      // Diagonal tunnel bridge (#A8C7FA)
+      const diagBridge = squareSegmentSdf(
+        px,
+        py,
+        36 * SCALE,
+        28 * SCALE,
+        42.5 * SCALE,
+        21.5 * SCALE,
+        27,
+      );
+      const bridgeAlpha = smoothCoverage(diagBridge, 1.5) * boxAlpha;
+      if (bridgeAlpha > 0) {
+        blendOver(rgba, idx, 168, 199, 250, bridgeAlpha);
+      }
+
+      // Active routed blocks
+      for (const cell of ACTIVE_CELLS) {
+        const d = roundedBoxSdf(px, py, cell.cx, cell.cy, cellHalf, cellHalf, cellRadius);
+        const a = smoothCoverage(d, 1.5) * boxAlpha;
+        if (a > 0) {
+          blendOver(rgba, idx, cell.color[0], cell.color[1], cell.color[2], a);
+        }
+      }
+
+      // Gemini 4-point Spark target at top-right (47*16, 17*16)
+      const sparkCx = 47 * SCALE;
+      const sparkCy = 17 * SCALE;
+      const sparkR = 8 * SCALE; // 128
+      const sparkDist = geminiSparkSdf(px, py, sparkCx, sparkCy, sparkR);
+      const sparkAlpha = smoothCoverage(sparkDist, 1.5) * boxAlpha;
+      if (sparkAlpha > 0) {
+        const gradT = clamp01((px - (sparkCx - sparkR) + (py - (sparkCy - sparkR))) / (4 * sparkR));
+        const rgb =
+          gradT < 0.5
+            ? lerpColor([168, 199, 250], [142, 117, 255], gradT * 2)
+            : lerpColor([142, 117, 255], [232, 107, 146], (gradT - 0.5) * 2);
+        blendOver(rgba, idx, rgb[0], rgb[1], rgb[2], sparkAlpha);
+      }
+
+      // Crisp inner pixel core inside Spark (#F8FAFF)
+      const coreDist = roundedBoxSdf(px, py, sparkCx, sparkCy, 24, 24, 6);
+      const coreAlpha = smoothCoverage(coreDist, 1.5) * boxAlpha;
+      if (coreAlpha > 0) {
+        blendOver(rgba, idx, 248, 250, 255, coreAlpha);
       }
     }
   }

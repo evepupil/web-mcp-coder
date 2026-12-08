@@ -54,28 +54,50 @@ function BrandMark() {
     <svg
       width="18"
       height="18"
-      viewBox="0 0 20 20"
+      viewBox="0 0 64 64"
       fill="none"
       aria-hidden="true"
       className="shrink-0"
     >
+      <defs>
+        <linearGradient
+          id="wmc-sidebar-spark"
+          x1="40"
+          y1="10"
+          x2="54"
+          y2="24"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#A8C7FA" />
+          <stop offset="50%" stopColor="#8E75FF" />
+          <stop offset="100%" stopColor="#E86B92" />
+        </linearGradient>
+      </defs>
       <rect
-        x="2.25"
-        y="2.25"
-        width="15.5"
-        height="15.5"
-        rx="4"
-        stroke="var(--text-primary)"
-        strokeWidth="1.6"
+        x="2"
+        y="2"
+        width="60"
+        height="60"
+        rx="6"
+        fill="#0B0F1A"
+        stroke="#2A344B"
+        strokeWidth="3"
       />
+      <rect x="12" y="12" width="10" height="10" rx="1.5" stroke="#252F47" strokeWidth="2.5" />
+      <rect x="27" y="12" width="10" height="10" rx="1.5" stroke="#252F47" strokeWidth="2.5" />
+      <rect x="12" y="27" width="10" height="10" rx="1.5" stroke="#252F47" strokeWidth="2.5" />
+      <rect x="42" y="27" width="10" height="10" rx="1.5" stroke="#252F47" strokeWidth="2.5" />
+      <rect x="42" y="42" width="10" height="10" rx="1.5" stroke="#252F47" strokeWidth="2.5" />
+      <path d="M22 47H27M32 42V37" stroke="#F8FAFF" strokeWidth="3.8" />
+      <path d="M36 28L42.5 21.5" stroke="#A8C7FA" strokeWidth="4" strokeLinecap="square" />
+      <rect x="12" y="42" width="10" height="10" rx="1.5" fill="#24C1E0" />
+      <rect x="27" y="42" width="10" height="10" rx="1.5" fill="#4285F4" />
+      <rect x="27" y="27" width="10" height="10" rx="1.5" fill="#8E75FF" />
       <path
-        d="M6.2 12.6L8.2 7.4L10 11.2L11.8 7.4L13.8 12.6"
-        stroke="var(--text-primary)"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M47 9.5C47.4 14 50 16.6 54.5 17C50 17.4 47.4 20 47 24.5C46.6 20 44 17.4 39.5 17C44 16.6 46.6 14 47 9.5Z"
+        fill="url(#wmc-sidebar-spark)"
       />
-      <circle cx="14.6" cy="5.4" r="1.6" fill="var(--accent-primary)" />
+      <rect x="45.5" y="15.5" width="3" height="3" rx="0.5" fill="#F8FAFF" />
     </svg>
   );
 }
