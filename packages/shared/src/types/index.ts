@@ -48,6 +48,7 @@ import type {
   ToolSourceSchema,
   TunnelConfigSchema,
   TunnelModeSchema,
+  TunnelProtocolSchema,
   TunnelRuntimeStatusSchema,
   TunnelStateSchema,
   UpdateProjectInputSchema,
@@ -61,6 +62,7 @@ export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
 
 export type TunnelMode = z.infer<typeof TunnelModeSchema>;
+export type TunnelProtocol = z.infer<typeof TunnelProtocolSchema>;
 export type TunnelState = z.infer<typeof TunnelStateSchema>;
 export type TunnelConfig = z.infer<typeof TunnelConfigSchema>;
 export type TunnelRuntimeStatus = z.infer<typeof TunnelRuntimeStatusSchema>;

@@ -1,4 +1,9 @@
-import { DEFAULT_BIND_HOST, type PublicAuthConfig, type TunnelMode } from '@wmc/shared';
+import {
+  DEFAULT_BIND_HOST,
+  type PublicAuthConfig,
+  type TunnelMode,
+  type TunnelProtocol,
+} from '@wmc/shared';
 
 export interface TunnelAccessEndpoints {
   readonly publicBaseUrl: string | null;
@@ -10,17 +15,26 @@ export interface TunnelAccessEndpoints {
 
 /**
  * 构建 cloudflared 启动参数。
- * Quick Tunnel 强制只指向 127.0.0.1:<publicPort>，确保内部控制端口物理隔离。
+ * Quick Tunnel 强制只指向 127.0.0.1:<publicPort>，确保内部控制端口物理隔离；
+ * 默认走 http2（TCP 7844），避免代理/虚拟网卡或 UDP 受限网络下 QUIC 长时间超时重试。
  */
 export function buildTunnelArgs(
   mode: TunnelMode,
   publicPort: number,
   namedToken: string,
+  protocol: TunnelProtocol = 'http2',
 ): readonly string[] {
+  const protocolArgs = protocol === 'auto' ? [] : ['--protocol', protocol];
   if (mode === 'quick') {
-    return ['tunnel', '--url', `http://${DEFAULT_BIND_HOST}:${publicPort}`, '--no-autoupdate'];
+    return [
+      'tunnel',
+      ...protocolArgs,
+      '--url',
+      `http://${DEFAULT_BIND_HOST}:${publicPort}`,
+      '--no-autoupdate',
+    ];
   }
-  return ['tunnel', '--no-autoupdate', 'run', '--token', namedToken];
+  return ['tunnel', ...protocolArgs, '--no-autoupdate', 'run', '--token', namedToken];
 }
 
 export function formatUnexpectedExitReason(

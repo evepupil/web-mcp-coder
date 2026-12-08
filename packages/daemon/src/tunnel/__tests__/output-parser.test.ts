@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { buildTunnelArgs } from '../endpoints.js';
 import {
   detectTunnelConnectionReady,
   extractQuickTunnelUrl,
   extractTunnelError,
+  extractTunnelStartupWarning,
   normalizePublicBaseUrl,
 } from '../output-parser.js';
 
@@ -161,6 +163,84 @@ describe('tunnel output-parser', () => {
       expect(normalizePublicBaseUrl('')).toBeNull();
       expect(normalizePublicBaseUrl('   ')).toBeNull();
       expect(normalizePublicBaseUrl('not a valid host name')).toBeNull();
+    });
+  });
+
+  describe('extractTunnelStartupWarning', () => {
+    it('识别 QUIC (UDP) 建连超时并给出 http2 切换建议', () => {
+      const warning = extractTunnelStartupWarning(
+        '2026-12-08T14:28:30Z ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity" connIndex=0',
+      );
+      expect(warning).toContain('QUIC');
+      expect(warning).toContain('http2');
+
+      const jsonWarning = extractTunnelStartupWarning(
+        JSON.stringify({
+          level: 'error',
+          message: 'Failed to dial a quic connection',
+          error: 'timeout: no recent network activity',
+        }),
+      );
+      expect(jsonWarning).toContain('http2');
+    });
+
+    it('识别启动阶段通用建连失败与超时日志并忽略普通信息日志', () => {
+      expect(
+        extractTunnelStartupWarning(
+          '2026-12-08T14:28:35Z ERR Unable to establish connection with Cloudflare edge error="dial tcp 198.41.192.47:7844: i/o timeout"',
+        ),
+      ).toContain('Unable to establish connection');
+
+      expect(
+        extractTunnelStartupWarning(
+          '2026-12-08T14:28:35Z INF Starting tunnel tunnelID=8f470a82-447d-4310-bd99-a55bd0132844',
+        ),
+      ).toBeNull();
+      expect(
+        extractTunnelStartupWarning(
+          '2026-12-07T09:12:34Z WRN Cannot determine default configuration path. No file [config.yml config.yaml] in [~/.cloudflared]',
+        ),
+      ).toBeNull();
+    });
+  });
+
+  describe('buildTunnelArgs', () => {
+    it('默认在 Quick 与 Named 模式下均显式指定 --protocol http2', () => {
+      expect(buildTunnelArgs('quick', 17881, '')).toEqual([
+        'tunnel',
+        '--protocol',
+        'http2',
+        '--url',
+        'http://127.0.0.1:17881',
+        '--no-autoupdate',
+      ]);
+      expect(buildTunnelArgs('named', 17881, 'token-abc')).toEqual([
+        'tunnel',
+        '--protocol',
+        'http2',
+        '--no-autoupdate',
+        'run',
+        '--token',
+        'token-abc',
+      ]);
+    });
+
+    it('支持按需切换 quic 或 auto（auto 不传 --protocol 交由 cloudflared 自动协商）', () => {
+      expect(buildTunnelArgs('named', 17881, 'token-abc', 'quic')).toEqual([
+        'tunnel',
+        '--protocol',
+        'quic',
+        '--no-autoupdate',
+        'run',
+        '--token',
+        'token-abc',
+      ]);
+      expect(buildTunnelArgs('quick', 17881, '', 'auto')).toEqual([
+        'tunnel',
+        '--url',
+        'http://127.0.0.1:17881',
+        '--no-autoupdate',
+      ]);
     });
   });
 });

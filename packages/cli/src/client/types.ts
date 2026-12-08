@@ -4,6 +4,7 @@ import type {
   SubagentSessionStatus,
   TunnelConfig,
   TunnelMode,
+  TunnelProtocol,
   TunnelRuntimeStatus,
 } from '@wmc/shared';
 
@@ -23,6 +24,7 @@ export interface TunnelOverviewResponse {
 
 export interface TunnelConfigPatch {
   readonly mode?: TunnelMode | undefined;
+  readonly protocol?: TunnelProtocol | undefined;
   readonly namedToken?: string | undefined;
   readonly publicHostname?: string | undefined;
   readonly autoStart?: boolean | undefined;

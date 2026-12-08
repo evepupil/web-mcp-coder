@@ -5,7 +5,7 @@
 > 所属 M 里程碑：[M1](../roadmap.md#里程碑总览)  
 > 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](../架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer)  
 > 当前状态：已完成  
-> 最近更新时间：2026-12-07
+> 最近更新时间：2026-12-08
 
 ---
 
@@ -137,9 +137,9 @@ packages/daemon/src/
 ## 4. 当前实现
 
 - **`packages/daemon/src/tunnel/binary-locator.ts`**：实现 `locateCloudflared()` 与 `parseCloudflaredVersion()`，支持 `binDir`、`PATH` 与 macOS/Linux/Windows 常见安装目录探测，并通过 `--version`（5 秒超时）读取版本。
-- **`packages/daemon/src/tunnel/output-parser.ts`**：实现 `extractQuickTunnelUrl()`、`detectTunnelConnectionReady()`、`extractTunnelError()` 与 `normalizePublicBaseUrl()`，覆盖 ASCII 横幅、ANSI 转义码与 JSON 结构化日志。
+- **`packages/daemon/src/tunnel/output-parser.ts`**：实现 `extractQuickTunnelUrl()`、`detectTunnelConnectionReady()`、`extractTunnelError()`、`extractTunnelStartupWarning()` 与 `normalizePublicBaseUrl()`，覆盖 ASCII 横幅、ANSI 转义码、启动期 QUIC/网络超时告警与 JSON 结构化日志。
 - **`packages/daemon/src/tunnel/process-spawner.ts`**：定义 `TunnelProcessHandle` 与 `TunnelProcessSpawner`，实现基于 `child_process.spawn` + `readline` 的默认适配器 `spawnNodeTunnelProcess`。
-- **`packages/daemon/src/tunnel/endpoints.ts`**：实现 `buildTunnelArgs()`、`formatUnexpectedExitReason()` 与 `buildTunnelAccessEndpoints()`，输出 `publicBaseUrl`、`mcpUrl`、`secretMcpUrl`、`oauthMetadataUrl` 与 `localMcpUrl`。
+- **`packages/daemon/src/tunnel/endpoints.ts`**：实现 `buildTunnelArgs()`（默认指定 `--protocol http2`，并支持按配置切换 `quic` / `auto`）、`formatUnexpectedExitReason()` 与 `buildTunnelAccessEndpoints()`，输出 `publicBaseUrl`、`mcpUrl`、`secretMcpUrl`、`oauthMetadataUrl` 与 `localMcpUrl`。
 - **`packages/daemon/src/tunnel/tunnel-manager.ts`**：实现 `TunnelManager`（`getStatus`、`getPublicUrl`、`detectBinary`、`start`、`stop`、`getAccessEndpoints`），完整支持 Quick/Named 双模式、防重复启动、异常指数退避重连及 `DaemonEventBus` 的 `tunnel_status` 事件推送。
 - **`packages/daemon/src/server/public-server.ts`**：实现 `resolveIssuerBaseUrl()` 与 `createPublicServerApp()`，完成 `/health`、OAuth 2.1 路由及 `/mcp`、`/mcp/:secret` 鉴权与 `handleCodingMcpWebRequest` 转发。
 - **`packages/daemon/src/coding-mcp/`**：已完成 10 个远端编程工具（`read/`、`git/`、`write/`、`path/`、`exec/`）与 `handleCodingMcpWebRequest` 协议装配、`ToolAuditor` 耗时审计拦截管道。
@@ -171,3 +171,4 @@ packages/daemon/src/
 
 - `2026-12-07`：完成 `M1` Cloudflare Tunnel 托管器（`binary-locator`、`output-parser`、`process-spawner`、`endpoints`、`tunnel-manager`）、日志解析核心单测、物理隔离公开端口 `public-server.ts` 及本模块设计归档文档。
 - `2026-12-08`：Quick Tunnel 改为先记录公网 URL、待 `Registered tunnel connection` 就绪后再切换 `running` 以消除边缘传播 1033 竞态；补充识别 Cloudflare `429 / 1015` 临时域名限流与 `failed to parse/unmarshal quick Tunnel` 错误并停止高频重试。
+- `2026-12-08`：隧道配置新增 `protocol` 传输协议项（默认 `http2`，支持 `quic` / `auto`），`buildTunnelArgs` 默认附加 `--protocol http2` 规避代理/虚拟网卡环境 QUIC UDP 长时间超时卡死问题；新增 `extractTunnelStartupWarning` 在 `starting` / `reconnecting` 阶段将 QUIC 与网络建连超时实时透出至 `lastError`（建连成功后自动清除），并补齐对应单测。

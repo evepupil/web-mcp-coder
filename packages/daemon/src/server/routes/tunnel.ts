@@ -1,4 +1,4 @@
-import { TunnelModeSchema } from '@wmc/shared';
+import { TunnelModeSchema, TunnelProtocolSchema } from '@wmc/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { ConfigStore } from '../../storage/index.js';
@@ -12,6 +12,7 @@ export interface TunnelRouteDeps {
 
 const UpdateTunnelBodySchema = z.object({
   mode: TunnelModeSchema.optional(),
+  protocol: TunnelProtocolSchema.optional(),
   namedToken: z.string().optional(),
   publicHostname: z.string().optional(),
   autoStart: z.boolean().optional(),
@@ -40,6 +41,9 @@ export function createTunnelRouter(deps: TunnelRouteDeps): Hono {
     await deps.configStore.update((draft) => {
       if (patch.mode !== undefined) {
         draft.tunnel.mode = patch.mode;
+      }
+      if (patch.protocol !== undefined) {
+        draft.tunnel.protocol = patch.protocol;
       }
       if (patch.namedToken !== undefined) {
         draft.tunnel.namedToken = patch.namedToken;

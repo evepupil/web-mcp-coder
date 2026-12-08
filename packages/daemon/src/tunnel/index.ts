@@ -13,6 +13,7 @@ export {
   detectTunnelConnectionReady,
   extractQuickTunnelUrl,
   extractTunnelError,
+  extractTunnelStartupWarning,
   normalizePublicBaseUrl,
 } from './output-parser.js';
 export {

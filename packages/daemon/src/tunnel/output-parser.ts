@@ -24,6 +24,23 @@ const FATAL_ERROR_PATTERNS: readonly RegExp[] = [
   /\berror\s+code:\s*1015\b/i,
 ];
 
+const QUIC_DIAL_ERROR_PATTERN = /\bfailed\s+to\s+dial\s+(?:a\s+)?quic\s+connection\b/i;
+const QUIC_TIMEOUT_HINT_PATTERN =
+  /\b(?:timeout|no\s+recent\s+network\s+activity|i\/o\s+timeout|handshake)\b/i;
+
+const STARTUP_WARNING_PATTERNS: readonly RegExp[] = [
+  /\bfailed\s+to\s+dial\b/i,
+  /\bunable\s+to\s+establish\s+connection\b/i,
+  /\bregister\s+tunnel\s+error\b/i,
+  /\bserve\s+tunnel\s+error\b/i,
+  /\bdial\s+(?:tcp|udp)\b[^\r\n]*(?:timeout|refused|no\s+such\s+host|unreachable)/i,
+  /\bcontext\s+deadline\s+exceeded\b/i,
+  /\btimeout:\s*no\s+recent\s+network\s+activity\b/i,
+];
+
+const QUIC_STARTUP_WARNING_MESSAGE =
+  'QUIC (UDP) 建连超时，正在重试或等待降级；建议将隧道传输协议保持为 http2';
+
 function stripAnsi(input: string): string {
   if (!input.includes('\u001b')) {
     return input;
@@ -79,6 +96,24 @@ function tryParseJsonLog(cleanLine: string): {
 
 function matchesFatalPattern(text: string): boolean {
   return FATAL_ERROR_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+function matchesStartupWarningPattern(text: string): boolean {
+  return STARTUP_WARNING_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+function formatStartupWarningText(text: string): string | null {
+  if (
+    QUIC_DIAL_ERROR_PATTERN.test(text) ||
+    (/\bquic\b/i.test(text) && QUIC_TIMEOUT_HINT_PATTERN.test(text))
+  ) {
+    return QUIC_STARTUP_WARNING_MESSAGE;
+  }
+  if (!matchesStartupWarningPattern(text)) {
+    return null;
+  }
+  const stripped = text.replace(LOG_PREFIX_PATTERN, '').trim();
+  return stripped.length > 0 ? stripped : text;
 }
 
 /**
@@ -140,6 +175,30 @@ export function extractTunnelError(line: string): string | null {
   }
 
   return null;
+}
+
+/**
+ * 识别隧道启动或重连阶段的非致命建连超时/协议阻塞日志，供界面透出当前卡住原因并在建连成功后自动清除。
+ */
+export function extractTunnelStartupWarning(line: string): string | null {
+  const clean = stripAnsi(line).trim();
+  if (clean.length === 0) {
+    return null;
+  }
+
+  const jsonLog = tryParseJsonLog(clean);
+  if (jsonLog !== null) {
+    if (jsonLog.level !== 'error' && jsonLog.level !== 'warn' && jsonLog.level !== 'warning') {
+      return null;
+    }
+    return jsonLog.message !== null ? formatStartupWarningText(jsonLog.message) : null;
+  }
+
+  if (/^(?:\d{4}-\d{2}-\d{2}T\S+\s+)?(?:INF|DBG)\s+/.test(clean)) {
+    return null;
+  }
+
+  return formatStartupWarningText(clean);
 }
 
 /**

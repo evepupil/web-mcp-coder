@@ -1,4 +1,9 @@
-import { type TunnelMode, type TunnelRuntimeStatus, WmcError } from '@wmc/shared';
+import {
+  type TunnelMode,
+  type TunnelProtocol,
+  type TunnelRuntimeStatus,
+  WmcError,
+} from '@wmc/shared';
 import type { ConfigStore, DaemonEventBus } from '../storage/index.js';
 import { type CloudflaredBinaryInfo, locateCloudflared } from './binary-locator.js';
 import {
@@ -11,6 +16,7 @@ import {
   detectTunnelConnectionReady,
   extractQuickTunnelUrl,
   extractTunnelError,
+  extractTunnelStartupWarning,
   normalizePublicBaseUrl,
 } from './output-parser.js';
 import {
@@ -39,6 +45,7 @@ export interface TunnelManagerOptions {
 
 interface LaunchContext {
   readonly mode: TunnelMode;
+  readonly protocol: TunnelProtocol;
   readonly binaryPath: string;
   readonly publicPort: number;
   readonly namedToken: string;
@@ -190,6 +197,7 @@ export class TunnelManager {
 
     return {
       mode,
+      protocol: config.tunnel.protocol,
       binaryPath: binary.path,
       publicPort: config.publicPort,
       namedToken,
@@ -197,7 +205,12 @@ export class TunnelManager {
   }
 
   private spawnAndWatch(generation: number, launch: LaunchContext): void {
-    const args = buildTunnelArgs(launch.mode, launch.publicPort, launch.namedToken);
+    const args = buildTunnelArgs(
+      launch.mode,
+      launch.publicPort,
+      launch.namedToken,
+      launch.protocol,
+    );
     this.updateStatus({
       state: 'starting',
       mode: launch.mode,
@@ -249,8 +262,15 @@ export class TunnelManager {
 
   private processLogLine(mode: TunnelMode, line: string): void {
     const detectedError = extractTunnelError(line);
-    if (detectedError !== null && this.status.lastError !== detectedError) {
-      this.updateStatus({ lastError: detectedError });
+    if (detectedError !== null) {
+      if (this.status.lastError !== detectedError) {
+        this.updateStatus({ lastError: detectedError });
+      }
+    } else if (this.status.state === 'starting' || this.status.state === 'reconnecting') {
+      const startupWarning = extractTunnelStartupWarning(line);
+      if (startupWarning !== null && this.status.lastError !== startupWarning) {
+        this.updateStatus({ lastError: startupWarning });
+      }
     }
 
     if (mode === 'quick') {

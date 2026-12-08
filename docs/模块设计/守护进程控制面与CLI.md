@@ -148,7 +148,7 @@ packages/cli/
 | `/api/overview` | `GET` | `X-Wmc-Token` | 按时间范围与可选项目返回调用概览 KPI、P95、分时桶与排行 |
 | `/api/projects` | `GET` / `POST` | `X-Wmc-Token` | 列出或新增受管项目 |
 | `/api/projects/:alias` | `PATCH` / `DELETE` | `X-Wmc-Token` | 更新项目路径/启用态/四档权限，或移除项目配置 |
-| `/api/tunnel` | `GET` / `PATCH` | `X-Wmc-Token` | 查询或修改隧道配置（`mode`、`namedToken`、`publicHostname`、`autoStart`） |
+| `/api/tunnel` | `GET` / `PATCH` | `X-Wmc-Token` | 查询或修改隧道配置（`mode`、`protocol`、`namedToken`、`publicHostname`、`autoStart`） |
 | `/api/tunnel/start`、`/api/tunnel/stop` | `POST` | `X-Wmc-Token` | 启动或停止 Cloudflare Tunnel 子进程 |
 | `/api/auth`、`/api/auth/rotate` | `GET` / `PATCH` / `POST` | `X-Wmc-Token` | 查询/修改公网鉴权配置，或一键轮换全部密钥并吊销旧 OAuth 令牌 |
 | `/api/logs`、`/api/logs/:id` | `GET` / `DELETE` | `X-Wmc-Token` | 多条件分页检索调用耗时日志、查看单条详情或一键清空 |
@@ -167,7 +167,7 @@ packages/cli/
 | :--- | :--- | :--- |
 | `daemon` | `status` / `start` / `stop` | 查看运行状态、脱离终端启动后台或发送停机指令并等待退出 |
 | `project` | `list` / `add <alias> <path> [--desc] [--read/--no-read ...]` / `remove <alias>` / `enable <alias>` / `disable <alias>` / `perm <alias> [--read/--no-read ...]` | 完整管理受管项目与四档权限，相对路径自动转为绝对路径 |
-| `tunnel` | `status` / `start [--mode quick\|named]` / `stop` / `config [--mode] [--token] [--hostname] [--auto-start/--no-auto-start]` | 托管 Cloudflare Tunnel 与查看一键复制接入地址 |
+| `tunnel` | `status` / `start [--mode quick\|named]` / `stop` / `config [--mode] [--protocol] [--token] [--hostname] [--auto-start/--no-auto-start]` | 托管 Cloudflare Tunnel 与查看一键复制接入地址 |
 | `auth` | `show` / `rotate` | 查看公网接入凭证或轮换全部密钥并吊销旧 OAuth 令牌 |
 | `logs` | `[-f\|--follow] [--project] [--tool] [--status] [--source] [--search] [--limit] [--clear]` | 查询历史耗时日志；`-f` 先输出最近匹配记录再接入 `/ws` 实时流 |
 | `plugin` | `list` / `enable <id>` / `disable <id>` | 列出插件与启停开关 |
@@ -238,3 +238,4 @@ packages/cli/
 - `2026-12-08`：修正停机释放顺序（先关停 WebSocket 与双端口 HTTP 并断开活跃 Keep-Alive 连接，再销毁插件宿主），防止停机窗口内出现「插件未注册」僵尸响应；同时使 `startDaemon()` 在未显式传入 `plugins` 时默认自动注册内置 `webmcp-subagent` 插件。
 - `2026-12-08`：在 `listenHonoServer` 中将 Node HTTP `requestTimeout` 设为 `0`，避免长耗时网页子代理任务（默认 10 分钟上限）在 5 分钟时被 Node 默认请求超时提前中断。
 - `2026-12-08`：`wmc subagent run` 新增 `--mode <chat|task>`、`--model`、`--async` / `--sync` 参数，新增 `wmc subagent poll <sessionId> [--wait] [--interval <ms>]` 命令与格式化器，支持异步派发并轮询追踪云端沙箱任务进度与结果。
+- `2026-12-08`：`/api/tunnel` 与 `wmc tunnel config` 新增 `protocol`（`http2` / `quic` / `auto`，默认 `http2`）传输协议字段支持，`wmc tunnel status` 同步展示当前传输协议。
