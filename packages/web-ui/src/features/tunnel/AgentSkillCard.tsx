@@ -1,5 +1,6 @@
 import {
   AGENT_SKILL_NAME,
+  type MountedSubSkill,
   type SkillStatusResponse,
   type SkillTargetId,
   WEB_MCP_CODER_SKILL_MD,
@@ -23,14 +24,36 @@ function isWindowsBrowser(): boolean {
   return /Win/i.test(navigator.platform) || /Windows/i.test(navigator.userAgent);
 }
 
-function buildOneLineInstallCommand(rawSkillUrl: string): string {
-  const relPath = `.agents/skills/${AGENT_SKILL_NAME}/SKILL.md`;
+function buildOneLineInstallCommand(
+  rawSkillUrl: string,
+  subSkills: readonly MountedSubSkill[],
+): string {
+  const apiSkillBase = rawSkillUrl.replace(/\/raw$/u, '');
+  const relMainPath = `.agents/skills/${AGENT_SKILL_NAME}/SKILL.md`;
+
   if (isWindowsBrowser()) {
     const winDir = `.agents\\skills\\${AGENT_SKILL_NAME}`;
-    const winFile = `${winDir}\\SKILL.md`;
-    return `New-Item -ItemType Directory -Force "${winDir}" | Out-Null; irm "${rawSkillUrl}" -OutFile "${winFile}"`;
+    const winRefsDir = `${winDir}\\references`;
+    const targetDir = subSkills.length > 0 ? winRefsDir : winDir;
+    const parts = [
+      `New-Item -ItemType Directory -Force "${targetDir}" | Out-Null`,
+      `irm "${rawSkillUrl}" -OutFile "${winDir}\\SKILL.md"`,
+      ...subSkills.map(
+        (sub) =>
+          `irm "${apiSkillBase}/references/${encodeURIComponent(sub.id)}" -OutFile "${winRefsDir}\\${sub.id}.md"`,
+      ),
+    ];
+    return parts.join('; ');
   }
-  return `curl -fsSL "${rawSkillUrl}" --create-dirs -o "${relPath}"`;
+
+  const parts = [
+    `curl -fsSL "${rawSkillUrl}" --create-dirs -o "${relMainPath}"`,
+    ...subSkills.map(
+      (sub) =>
+        `curl -fsSL "${apiSkillBase}/references/${encodeURIComponent(sub.id)}" --create-dirs -o ".agents/skills/${AGENT_SKILL_NAME}/${sub.relPath}"`,
+    ),
+  ];
+  return parts.join(' && ');
 }
 
 function resolveOverallBadge(status: SkillStatusResponse | null): {
@@ -59,11 +82,13 @@ export function AgentSkillCard({
 }: AgentSkillCardProps) {
   const [selectedIds, setSelectedIds] = useState<readonly SkillTargetId[]>(['agents']);
   const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [activePreviewId, setActivePreviewId] = useState<string>('main');
 
   const detectedTargets = useMemo(
     () => (skillStatus?.targets ?? []).filter((item) => item.detected),
     [skillStatus],
   );
+  const subSkills = useMemo(() => skillStatus?.subSkills ?? [], [skillStatus]);
 
   useEffect(() => {
     if (detectedTargets.length === 0) {
@@ -81,6 +106,12 @@ export function AgentSkillCard({
     });
   }, [detectedTargets]);
 
+  useEffect(() => {
+    if (activePreviewId !== 'main' && !subSkills.some((item) => item.id === activePreviewId)) {
+      setActivePreviewId('main');
+    }
+  }, [activePreviewId, subSkills]);
+
   const toggleTarget = (id: SkillTargetId) => {
     setSelectedIds((prev) => {
       if (prev.includes(id)) {
@@ -94,7 +125,12 @@ export function AgentSkillCard({
   };
 
   const skillText = skillStatus?.content ?? WEB_MCP_CODER_SKILL_MD;
-  const installCommand = useMemo(() => buildOneLineInstallCommand(rawSkillUrl), [rawSkillUrl]);
+  const activeSubSkill = subSkills.find((item) => item.id === activePreviewId) ?? null;
+  const previewText = activeSubSkill !== null ? activeSubSkill.content : skillText;
+  const installCommand = useMemo(
+    () => buildOneLineInstallCommand(rawSkillUrl, subSkills),
+    [rawSkillUrl, subSkills],
+  );
   const badge = useMemo(() => resolveOverallBadge(skillStatus), [skillStatus]);
 
   const selectedTargets = detectedTargets.filter((item) => selectedIds.includes(item.id));
@@ -182,6 +218,44 @@ export function AgentSkillCard({
           </div>
         ) : null}
 
+        {subSkills.length > 0 ? (
+          <div className="flex flex-col gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+            <span className="text-[11px] font-medium text-[var(--text-muted)]">
+              已挂载插件子 Skill ({subSkills.length})
+            </span>
+            <div className="flex flex-col gap-1.5">
+              {subSkills.map((sub) => (
+                <div
+                  key={sub.id}
+                  className="flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--accent-primary)]">
+                      {sub.relPath}
+                    </span>
+                    <span className="truncate text-[var(--text-secondary)]" title={sub.summary}>
+                      {sub.title}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePreviewId(sub.id);
+                        setPreviewExpanded(true);
+                      }}
+                      className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      查看
+                    </button>
+                    <CopyButton text={sub.content} title={`复制 ${sub.relPath}`} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         <pre className="m-0 overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 font-mono text-[12px] leading-[18px] text-[var(--text-primary)]">
           {installCommand}
         </pre>
@@ -203,14 +277,45 @@ export function AgentSkillCard({
             onClick={() => setPreviewExpanded((prev) => !prev)}
             className="shrink-0 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
-            {previewExpanded ? '收起 SKILL.md' : '展开 SKILL.md'}
+            {previewExpanded ? '收起预览' : '展开 SKILL.md'}
           </button>
         </div>
 
         {previewExpanded ? (
-          <pre className="m-0 max-h-[300px] overflow-auto rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 font-mono text-[12px] leading-[18px] text-[var(--text-secondary)] whitespace-pre-wrap">
-            {skillText}
-          </pre>
+          <div className="flex flex-col gap-2">
+            {subSkills.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActivePreviewId('main')}
+                  className={`rounded-[var(--radius-xs)] border px-2 py-0.5 font-mono text-[11px] ${
+                    activePreviewId === 'main'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  SKILL.md
+                </button>
+                {subSkills.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setActivePreviewId(sub.id)}
+                    className={`rounded-[var(--radius-xs)] border px-2 py-0.5 font-mono text-[11px] ${
+                      activePreviewId === sub.id
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+                        : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {sub.relPath}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <pre className="m-0 max-h-[300px] overflow-auto rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 font-mono text-[12px] leading-[18px] text-[var(--text-secondary)] whitespace-pre-wrap">
+              {previewText}
+            </pre>
+          </div>
         ) : null}
       </div>
     </section>

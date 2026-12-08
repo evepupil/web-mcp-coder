@@ -157,7 +157,7 @@ packages/cli/
 | `/api/plugins/:id/actions/:actionId` | `POST` | `X-Wmc-Token` | 调用指定插件动作（如 `webmcp-subagent` 的 `provider_status`、`login`、`run`、`list_sessions`、`close_session`） |
 | `/api/sessions`、`/api/sessions/:sessionId` | `GET` / `DELETE` | `X-Wmc-Token` | 查询或删除子代理会话记录 |
 | `/api/settings` | `GET` / `PATCH` | `X-Wmc-Token` | 查询或修改端口与日志保留策略 |
-| `/api/skill`、`/api/skill/raw`、`/api/skill/install` | `GET` / `POST` | 回环无密钥 | 查询本机主 AI 技能安装状态、下载原始 `SKILL.md` 及一键原子安装到 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills` |
+| `/api/skill`、`/api/skill/raw`、`/api/skill/references/:name`、`/api/skill/install` | `GET` / `POST` | 回环无密钥 | 查询主 Skill 与已挂载插件子 Skill 安装状态、下载原始文件及一键原子安装到本机目录 |
 | `/api/daemon/shutdown` | `POST` | `X-Wmc-Token` | 异步触发守护进程优雅停机 |
 | `/ws` | `WebSocket` | `token` / Header | 实时推送 `activity_log`、`tunnel_status`、`projects_updated` 等事件 |
 | `/local-mcp` | `ALL` (Streamable HTTP) | `X-Wmc-Token` | 仅限本机访问的本地主控 MCP 入口，供本机主 Agent 调度子代理 |

@@ -3,6 +3,7 @@ export {
   PluginHost,
   type PluginHostDeps,
   type RegisteredPluginCliCommand,
+  type RegisteredPluginSubSkill,
   type RegisteredPluginTool,
 } from './plugin-host.js';
 export {

@@ -203,6 +203,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
         setSkillStatus({
           name: result.name,
           content: result.content,
+          subSkills: result.subSkills,
           targets: result.targets,
         });
         showToast(`已安装 Skill 到 ${result.installedPaths.length} 个目录`, 'success');

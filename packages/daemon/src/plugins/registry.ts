@@ -4,9 +4,12 @@ import type {
   PluginMcpToolDefinition,
   PluginPanelProvider,
   PluginRegistryBuilder,
+  PluginSubSkillDefinition,
   WmcPlugin,
 } from '@wmc/plugin-sdk';
 import { WmcError } from '@wmc/shared';
+
+const SUB_SKILL_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export interface RegisteredPluginRecord {
   readonly plugin: WmcPlugin;
@@ -14,6 +17,7 @@ export interface RegisteredPluginRecord {
   readonly cliCommands: PluginCliCommandDefinition[];
   readonly panelProvider: PluginPanelProvider | null;
   readonly actionHandler: PluginActionHandler | null;
+  readonly subSkills: PluginSubSkillDefinition[];
 }
 
 export interface PluginRegistrationResult {
@@ -21,6 +25,7 @@ export interface PluginRegistrationResult {
   readonly cliCommands: PluginCliCommandDefinition[];
   readonly panelProvider: PluginPanelProvider | null;
   readonly actionHandler: PluginActionHandler | null;
+  readonly subSkills: PluginSubSkillDefinition[];
 }
 
 export interface PluginRegistryHandle {
@@ -48,6 +53,8 @@ export function createPluginRegistryBuilder(pluginId: string): PluginRegistryHan
   const mcpToolKeys = new Set<string>();
   const cliCommands: PluginCliCommandDefinition[] = [];
   const cliCommandNames = new Set<string>();
+  const subSkills: PluginSubSkillDefinition[] = [];
+  const subSkillIds = new Set<string>();
   let panelProvider: PluginPanelProvider | null = null;
   let actionHandler: PluginActionHandler | null = null;
   let finalized = false;
@@ -131,6 +138,39 @@ export function createPluginRegistryBuilder(pluginId: string): PluginRegistryHan
       }
       actionHandler = handler;
     },
+
+    registerSubSkill(subSkill: PluginSubSkillDefinition): void {
+      assertMutable();
+      const id = validateIdentifier(subSkill.id, '子 Skill', pluginId);
+      if (!SUB_SKILL_ID_PATTERN.test(id)) {
+        throw new WmcError(
+          'PLUGIN_ERROR',
+          `插件 ${pluginId} 注册的子 Skill ID 格式无效（仅允许小写字母、数字和短横线）: "${subSkill.id}"`,
+          {
+            statusCode: 400,
+            details: { pluginId, subSkillId: subSkill.id },
+          },
+        );
+      }
+      if (subSkillIds.has(id)) {
+        throw new WmcError('PLUGIN_ERROR', `插件 ${pluginId} 重复注册了子 Skill: ${id}`, {
+          statusCode: 409,
+          details: { pluginId, subSkillId: id },
+        });
+      }
+      if (subSkill.title.trim().length === 0 || subSkill.content.trim().length === 0) {
+        throw new WmcError(
+          'PLUGIN_ERROR',
+          `插件 ${pluginId} 注册的子 Skill "${id}" 标题或正文不能为空`,
+          {
+            statusCode: 400,
+            details: { pluginId, subSkillId: id },
+          },
+        );
+      }
+      subSkillIds.add(id);
+      subSkills.push(subSkill);
+    },
   };
 
   return {
@@ -142,6 +182,7 @@ export function createPluginRegistryBuilder(pluginId: string): PluginRegistryHan
         cliCommands: [...cliCommands],
         panelProvider,
         actionHandler,
+        subSkills: [...subSkills],
       };
     },
   };
@@ -191,6 +232,24 @@ export function assertNoCrossPluginCollisions(
               pluginId,
               conflictingPluginId: existingPluginId,
               commandName: newCommand.name,
+            },
+          },
+        );
+      }
+    }
+
+    for (const newSubSkill of registration.subSkills) {
+      const conflict = existingRecord.subSkills.find((item) => item.id === newSubSkill.id);
+      if (conflict !== undefined) {
+        throw new WmcError(
+          'PLUGIN_ERROR',
+          `插件 ${pluginId} 注册的子 Skill "${newSubSkill.id}" 与插件 ${existingPluginId} 冲突`,
+          {
+            statusCode: 409,
+            details: {
+              pluginId,
+              conflictingPluginId: existingPluginId,
+              subSkillId: newSubSkill.id,
             },
           },
         );

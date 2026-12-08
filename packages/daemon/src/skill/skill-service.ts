@@ -6,11 +6,18 @@ import { dirname, join } from 'node:path';
 import {
   AGENT_SKILL_NAME,
   type InstallSkillResponse,
+  type MountedSubSkill,
   type SkillStatusResponse,
   type SkillTargetId,
   type SkillTargetInfo,
   WEB_MCP_CODER_SKILL_MD,
 } from '@wmc/shared';
+import type { RegisteredPluginSubSkill } from '../plugins/index.js';
+
+export interface SkillServiceOptions {
+  readonly subSkills?: readonly RegisteredPluginSubSkill[] | undefined;
+  readonly overrideUserHomeDir?: string | undefined;
+}
 
 interface SkillTargetDescriptor {
   readonly id: SkillTargetId;
@@ -44,7 +51,7 @@ function normalizeLineEndings(text: string): string {
   return text.replaceAll('\r\n', '\n');
 }
 
-async function readExistingSkill(filePath: string): Promise<string | null> {
+async function readExistingText(filePath: string): Promise<string | null> {
   try {
     return await readFile(filePath, 'utf8');
   } catch {
@@ -52,10 +59,10 @@ async function readExistingSkill(filePath: string): Promise<string | null> {
   }
 }
 
-async function atomicWriteSkillFile(targetPath: string, content: string): Promise<void> {
+async function atomicWriteTextFile(targetPath: string, content: string): Promise<void> {
   const targetDir = dirname(targetPath);
   await mkdir(targetDir, { recursive: true });
-  const tempPath = join(targetDir, `.SKILL.md.tmp.${process.pid}.${randomUUID()}`);
+  const tempPath = join(targetDir, `.skill.tmp.${process.pid}.${randomUUID()}`);
   try {
     await writeFile(tempPath, content, 'utf8');
     await rename(tempPath, targetPath);
@@ -65,69 +72,126 @@ async function atomicWriteSkillFile(targetPath: string, content: string): Promis
   }
 }
 
-function buildTargetPath(userHomeDir: string, descriptor: SkillTargetDescriptor): string {
-  return join(userHomeDir, descriptor.rootDirName, 'skills', AGENT_SKILL_NAME, 'SKILL.md');
+function buildTargetDir(userHomeDir: string, descriptor: SkillTargetDescriptor): string {
+  return join(userHomeDir, descriptor.rootDirName, 'skills', AGENT_SKILL_NAME);
+}
+
+function buildMountedSubSkills(
+  registeredSubSkills: readonly RegisteredPluginSubSkill[] | undefined,
+): MountedSubSkill[] {
+  return (registeredSubSkills ?? []).map(({ pluginId, subSkill }) => ({
+    id: subSkill.id,
+    pluginId,
+    title: subSkill.title,
+    summary: subSkill.summary,
+    relPath: `references/${subSkill.id}.md`,
+    content: subSkill.content,
+  }));
+}
+
+function renderEffectiveMainSkill(subSkills: readonly MountedSubSkill[]): string {
+  const extraEntries = subSkills.filter(
+    (item) => !WEB_MCP_CODER_SKILL_MD.includes(`./${item.relPath}`),
+  );
+  if (extraEntries.length === 0) {
+    return WEB_MCP_CODER_SKILL_MD;
+  }
+
+  const extraLines = extraEntries.map((item) => {
+    const summary = item.summary.trim();
+    return summary.length > 0
+      ? `- [${item.title}](./${item.relPath}) — ${summary}`
+      : `- [${item.title}](./${item.relPath})`;
+  });
+
+  if (WEB_MCP_CODER_SKILL_MD.includes('## Mounted Plugin Sub-Skills')) {
+    return `${WEB_MCP_CODER_SKILL_MD.trimEnd()}\n${extraLines.join('\n')}\n`;
+  }
+
+  return `${WEB_MCP_CODER_SKILL_MD.trimEnd()}\n\n## Mounted Plugin Sub-Skills\n\n${extraLines.join('\n')}\n`;
 }
 
 async function inspectTarget(
   userHomeDir: string,
   descriptor: SkillTargetDescriptor,
-  expectedContent: string,
+  expectedMainContent: string,
+  subSkills: readonly MountedSubSkill[],
 ): Promise<SkillTargetInfo> {
   const rootDir = join(userHomeDir, descriptor.rootDirName);
-  const filePath = buildTargetPath(userHomeDir, descriptor);
-  const existing = await readExistingSkill(filePath);
-  const detected = descriptor.alwaysDetected || existsSync(rootDir) || existing !== null;
-  const normalizedExpected = normalizeLineEndings(expectedContent);
+  const skillDir = buildTargetDir(userHomeDir, descriptor);
+  const mainFilePath = join(skillDir, 'SKILL.md');
+  const existingMain = await readExistingText(mainFilePath);
+  const detected = descriptor.alwaysDetected || existsSync(rootDir) || existingMain !== null;
 
-  if (existing === null) {
+  if (existingMain === null) {
     return {
       id: descriptor.id,
       label: descriptor.label,
-      path: filePath,
+      path: mainFilePath,
       detected,
       installed: false,
       needsUpdate: false,
     };
   }
 
-  const matches = normalizeLineEndings(existing) === normalizedExpected;
+  let allMatched = normalizeLineEndings(existingMain) === normalizeLineEndings(expectedMainContent);
+
+  if (allMatched) {
+    for (const subSkill of subSkills) {
+      const subPath = join(skillDir, 'references', `${subSkill.id}.md`);
+      const existingSub = await readExistingText(subPath);
+      if (
+        existingSub === null ||
+        normalizeLineEndings(existingSub) !== normalizeLineEndings(subSkill.content)
+      ) {
+        allMatched = false;
+        break;
+      }
+    }
+  }
+
   return {
     id: descriptor.id,
     label: descriptor.label,
-    path: filePath,
+    path: mainFilePath,
     detected,
-    installed: matches,
-    needsUpdate: !matches,
+    installed: allMatched,
+    needsUpdate: !allMatched,
   };
 }
 
 /**
- * 检查本机各 AI Agent 全局技能目录中 web-mcp-coder SKILL.md 的安装状态。
+ * 检查本机各 AI Agent 全局技能目录中 web-mcp-coder 主 Skill 及已挂载插件子 Skill 的安装状态。
  */
-export async function getSkillStatus(overrideUserHomeDir?: string): Promise<SkillStatusResponse> {
-  const userHomeDir = overrideUserHomeDir ?? homedir();
+export async function getSkillStatus(options?: SkillServiceOptions): Promise<SkillStatusResponse> {
+  const userHomeDir = options?.overrideUserHomeDir ?? homedir();
+  const subSkills = buildMountedSubSkills(options?.subSkills);
+  const mainContent = renderEffectiveMainSkill(subSkills);
   const targets = await Promise.all(
     SKILL_TARGETS.map((descriptor) =>
-      inspectTarget(userHomeDir, descriptor, WEB_MCP_CODER_SKILL_MD),
+      inspectTarget(userHomeDir, descriptor, mainContent, subSkills),
     ),
   );
 
   return {
     name: AGENT_SKILL_NAME,
-    content: WEB_MCP_CODER_SKILL_MD,
+    content: mainContent,
+    subSkills,
     targets,
   };
 }
 
 /**
- * 将 web-mcp-coder SKILL.md 原子安装到指定的本机全局技能目录（默认 ~/.agents/skills）。
+ * 将主 SKILL.md 与所有已启用插件挂载的 references/*.md 子 Skill 原子写入本机全局技能目录。
  */
 export async function installSkillToTargets(
   requestedTargets?: readonly SkillTargetId[],
-  overrideUserHomeDir?: string,
+  options?: SkillServiceOptions,
 ): Promise<InstallSkillResponse> {
-  const userHomeDir = overrideUserHomeDir ?? homedir();
+  const userHomeDir = options?.overrideUserHomeDir ?? homedir();
+  const subSkills = buildMountedSubSkills(options?.subSkills);
+  const mainContent = renderEffectiveMainSkill(subSkills);
+
   const uniqueTargetIds: readonly SkillTargetId[] =
     requestedTargets !== undefined && requestedTargets.length > 0
       ? [...new Set(requestedTargets)]
@@ -143,12 +207,18 @@ export async function installSkillToTargets(
     if (descriptor === undefined) {
       continue;
     }
-    const targetPath = buildTargetPath(userHomeDir, descriptor);
-    await atomicWriteSkillFile(targetPath, WEB_MCP_CODER_SKILL_MD);
-    installedPaths.push(targetPath);
+    const skillDir = buildTargetDir(userHomeDir, descriptor);
+    const mainFilePath = join(skillDir, 'SKILL.md');
+    await atomicWriteTextFile(mainFilePath, mainContent);
+    installedPaths.push(mainFilePath);
+
+    for (const subSkill of subSkills) {
+      const subFilePath = join(skillDir, 'references', `${subSkill.id}.md`);
+      await atomicWriteTextFile(subFilePath, subSkill.content);
+    }
   }
 
-  const status = await getSkillStatus(userHomeDir);
+  const status = await getSkillStatus(options);
   return {
     ...status,
     installedPaths,

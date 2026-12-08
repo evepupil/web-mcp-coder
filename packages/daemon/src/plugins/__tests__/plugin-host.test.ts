@@ -289,6 +289,12 @@ describe('PluginHost', () => {
         registry.registerMcpTool(createTool('demo_local', 'local'));
         registry.registerMcpTool(createTool('demo_remote', 'remote'));
         registry.registerCliCommand(createCliCommand('demo'));
+        registry.registerSubSkill({
+          id: 'toggle-guide',
+          title: 'Toggle Guide',
+          summary: 'Demo plugin sub-skill',
+          content: '# Toggle Guide\n',
+        });
         registry.registerActionHandler(async (actionId, payload) => ({
           actionId,
           echo: payload.value ?? null,
@@ -299,6 +305,7 @@ describe('PluginHost', () => {
     await host.registerPlugin(plugin);
     expect(host.isPluginEnabled('toggle-demo')).toBe(true);
     expect(host.isPluginEnabled('missing-plugin')).toBe(false);
+    expect(host.getSubSkills().map((item) => item.subSkill.id)).toEqual(['toggle-guide']);
 
     const disabledSummary = await host.setPluginEnabled('toggle-demo', false);
     expect(disabledSummary.enabled).toBe(false);
@@ -306,6 +313,7 @@ describe('PluginHost', () => {
     expect(host.getLocalMcpTools()).toEqual([]);
     expect(host.getRemoteMcpTools()).toEqual([]);
     expect(host.getCliCommands()).toEqual([]);
+    expect(host.getSubSkills()).toEqual([]);
 
     await expect(host.invokeAction('toggle-demo', 'ping', { value: 1 })).rejects.toMatchObject({
       name: 'WmcError',

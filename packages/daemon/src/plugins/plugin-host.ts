@@ -3,6 +3,7 @@ import type {
   PluginMcpTarget,
   PluginMcpToolDefinition,
   PluginRuntimeContext,
+  PluginSubSkillDefinition,
   WmcPlugin,
 } from '@wmc/plugin-sdk';
 import {
@@ -30,6 +31,11 @@ export interface RegisteredPluginTool {
 export interface RegisteredPluginCliCommand {
   readonly pluginId: string;
   readonly command: PluginCliCommandDefinition;
+}
+
+export interface RegisteredPluginSubSkill {
+  readonly pluginId: string;
+  readonly subSkill: PluginSubSkillDefinition;
 }
 
 interface RegisteredPluginEntry {
@@ -122,6 +128,7 @@ export class PluginHost {
         cliCommands: registration.cliCommands,
         panelProvider: registration.panelProvider,
         actionHandler: registration.actionHandler,
+        subSkills: registration.subSkills,
       };
       this.records.set(pluginId, { record, defaultSettings, context });
     } catch (error: unknown) {
@@ -214,6 +221,19 @@ export class PluginHost {
       }
     }
     return commands;
+  }
+
+  public getSubSkills(): RegisteredPluginSubSkill[] {
+    const subSkills: RegisteredPluginSubSkill[] = [];
+    for (const [pluginId, entry] of this.records) {
+      if (!this.isPluginEnabled(pluginId)) {
+        continue;
+      }
+      for (const subSkill of entry.record.subSkills) {
+        subSkills.push({ pluginId, subSkill });
+      }
+    }
+    return subSkills;
   }
 
   public async getPanelSnapshot(pluginId: string): Promise<PluginPanelSnapshot | null> {

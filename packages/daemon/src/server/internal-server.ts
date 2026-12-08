@@ -102,7 +102,7 @@ export function createInternalServerApp(deps: InternalServerDeps): Hono {
       onShutdown: deps.onShutdown,
     }),
   );
-  app.route('/api', createSkillRouter());
+  app.route('/api', createSkillRouter({ pluginHost: deps.pluginHost }));
 
   app.all('/local-mcp', (c) =>
     handleLocalMcpWebRequest(c.req.raw, {

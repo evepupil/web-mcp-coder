@@ -1,1 +1,5 @@
-export { getSkillStatus, installSkillToTargets } from './skill-service.js';
+export {
+  type SkillServiceOptions,
+  getSkillStatus,
+  installSkillToTargets,
+} from './skill-service.js';

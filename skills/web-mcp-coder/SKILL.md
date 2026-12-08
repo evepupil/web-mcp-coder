@@ -74,3 +74,8 @@ Optional controls:
    - Once the task is finished and no further follow-up is needed, call `subagent_close_session` to release the browser tab.
 4. **Verify locally before reporting**:
    - Inspect `toolChanges`, check `git status` / `git diff`, and run local project checks/tests yourself before claiming success to the user.
+
+## Mounted Plugin Sub-Skills
+
+Load the relevant reference playbook before relying on plugin-specific modes or handling platform edge cases:
+- [WebMCP Subagent & Gemini Web](./references/webmcp-subagent.md) — `chat` vs `task` (Work) mode characteristics, shared cloud VM sandbox rules, Google Drive auto-sync fallback when local MCP is disconnected, and session recovery.

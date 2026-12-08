@@ -5,6 +5,7 @@ import { WEBMCP_SUBAGENT_PLUGIN_ID, WEBMCP_SUBAGENT_PLUGIN_VERSION } from './con
 import { createSubagentMcpTools } from './mcp/tools.js';
 import { type ProviderRegistry, createDefaultProviderRegistry } from './providers/index.js';
 import { SubagentService } from './sessions/subagent-service.js';
+import { createSubagentSubSkill } from './skill/sub-skill.js';
 import { createSubagentActionHandler, createSubagentPanelProvider } from './ui/panel.js';
 
 export {
@@ -48,6 +49,11 @@ export {
   buildSessionTitle,
   buildSubagentPrompt,
 } from './sessions/index.js';
+export {
+  WEBMCP_SUBAGENT_SUB_SKILL_ID,
+  WEBMCP_SUBAGENT_SUB_SKILL_MD,
+  createSubagentSubSkill,
+} from './skill/sub-skill.js';
 
 export interface CreateWebMcpSubagentPluginOptions {
   readonly providers?: ProviderRegistry | undefined;
@@ -78,6 +84,7 @@ export function createWebMcpSubagentPlugin(options?: CreateWebMcpSubagentPluginO
       registry.registerCliCommand(createSubagentCliCommand());
       registry.registerPanel(createSubagentPanelProvider(instance));
       registry.registerActionHandler(createSubagentActionHandler(instance));
+      registry.registerSubSkill(createSubagentSubSkill());
     },
     async dispose() {
       if (service !== null) {

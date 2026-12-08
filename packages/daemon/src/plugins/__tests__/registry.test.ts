@@ -1,6 +1,7 @@
 import type {
   PluginCliCommandDefinition,
   PluginMcpToolDefinition,
+  PluginSubSkillDefinition,
   WmcPlugin,
 } from '@wmc/plugin-sdk';
 import { type ErrorCode, WmcError } from '@wmc/shared';
@@ -50,6 +51,15 @@ function createCommand(name: string, subcommandNames: string[]): PluginCliComman
   };
 }
 
+function createSubSkill(id: string): PluginSubSkillDefinition {
+  return {
+    id,
+    title: `SubSkill ${id}`,
+    summary: `Summary for ${id}`,
+    content: `# ${id}\n\nDetails for ${id}.\n`,
+  };
+}
+
 describe('createPluginRegistryBuilder', () => {
   it('收集工具、CLI 命令、面板提供器与动作处理器，并允许同工具名挂载到不同目标端', () => {
     const { builder, finalize } = createPluginRegistryBuilder('demo-plugin');
@@ -67,6 +77,8 @@ describe('createPluginRegistryBuilder', () => {
       actions: [],
     }));
     builder.registerActionHandler(async () => ({ handled: true }));
+    const subSkill = createSubSkill('demo-guide');
+    builder.registerSubSkill(subSkill);
 
     const result = finalize();
     expect(result.mcpTools).toHaveLength(2);
@@ -77,6 +89,7 @@ describe('createPluginRegistryBuilder', () => {
     expect(result.cliCommands).toEqual([cliCommand]);
     expect(result.panelProvider).not.toBeNull();
     expect(result.actionHandler).not.toBeNull();
+    expect(result.subSkills).toEqual([subSkill]);
 
     // finalize 后再调用注册方法必须拒绝，且再次 finalize 保持幂等
     expectWmcErrorCode(
@@ -129,6 +142,13 @@ describe('createPluginRegistryBuilder', () => {
 
     builder.registerActionHandler(async () => null);
     expectWmcErrorCode(() => builder.registerActionHandler(async () => null), 'PLUGIN_ERROR');
+
+    builder.registerSubSkill(createSubSkill('valid-skill'));
+    expectWmcErrorCode(
+      () => builder.registerSubSkill(createSubSkill('valid-skill')),
+      'PLUGIN_ERROR',
+    );
+    expectWmcErrorCode(() => builder.registerSubSkill(createSubSkill('../escape')), 'PLUGIN_ERROR');
   });
 });
 
@@ -150,10 +170,11 @@ describe('assertNoCrossPluginCollisions', () => {
       cliCommands: [createCommand('subagent', ['run'])],
       panelProvider: null,
       actionHandler: null,
+      subSkills: [createSubSkill('shared-sub-skill')],
     },
   ];
 
-  it('允许跨插件在不同 target 下复用同名工具，拦截同 target 冲突与 CLI 命令冲突', () => {
+  it('允许跨插件在不同 target 下复用同名工具，拦截同 target 冲突与 CLI 命令/子 Skill 冲突', () => {
     // remote 与已有 local 不冲突
     expect(() =>
       assertNoCrossPluginCollisions(
@@ -163,6 +184,7 @@ describe('assertNoCrossPluginCollisions', () => {
           cliCommands: [createCommand('extra', ['ping'])],
           panelProvider: null,
           actionHandler: null,
+          subSkills: [createSubSkill('other-sub-skill')],
         },
         existingRecords,
       ),
@@ -178,6 +200,7 @@ describe('assertNoCrossPluginCollisions', () => {
             cliCommands: [],
             panelProvider: null,
             actionHandler: null,
+            subSkills: [],
           },
           existingRecords,
         ),
@@ -194,6 +217,24 @@ describe('assertNoCrossPluginCollisions', () => {
             cliCommands: [createCommand('subagent', ['list'])],
             panelProvider: null,
             actionHandler: null,
+            subSkills: [],
+          },
+          existingRecords,
+        ),
+      'PLUGIN_ERROR',
+    );
+
+    // 跨插件同子 Skill ID 冲突必须拒绝
+    expectWmcErrorCode(
+      () =>
+        assertNoCrossPluginCollisions(
+          'plugin-b',
+          {
+            mcpTools: [],
+            cliCommands: [],
+            panelProvider: null,
+            actionHandler: null,
+            subSkills: [createSubSkill('shared-sub-skill')],
           },
           existingRecords,
         ),

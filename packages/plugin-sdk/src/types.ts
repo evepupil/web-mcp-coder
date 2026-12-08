@@ -44,14 +44,22 @@ export type PluginActionHandler = (
 
 export type PluginPanelProvider = (ctx: PluginRuntimeContext) => Promise<PluginPanelSnapshot>;
 
+export interface PluginSubSkillDefinition {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly content: string;
+}
+
 /**
- * 插件初始化阶段使用的注册器，分别声明 MCP 工具、CLI 命令、面板快照与动作处理器。
+ * 插件初始化阶段使用的注册器，分别声明 MCP 工具、CLI 命令、面板快照、动作处理器与挂载子 Skill。
  */
 export interface PluginRegistryBuilder {
   registerMcpTool(tool: PluginMcpToolDefinition): void;
   registerCliCommand(command: PluginCliCommandDefinition): void;
   registerPanel(provider: PluginPanelProvider): void;
   registerActionHandler(handler: PluginActionHandler): void;
+  registerSubSkill(subSkill: PluginSubSkillDefinition): void;
 }
 
 /**

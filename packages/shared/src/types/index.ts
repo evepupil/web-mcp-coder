@@ -10,6 +10,7 @@ import type {
   InstallSkillInputSchema,
   InstallSkillResponseSchema,
   LoggingConfigSchema,
+  MountedSubSkillSchema,
   OverviewHourlyBucketSchema,
   OverviewProjectBreakdownSchema,
   OverviewStatsSchema,
@@ -120,6 +121,7 @@ export type DaemonRuntimeInfo = z.infer<typeof DaemonRuntimeInfoSchema>;
 export type DaemonWsEvent = z.infer<typeof DaemonWsEventSchema>;
 
 export type SkillTargetId = z.infer<typeof SkillTargetIdSchema>;
+export type MountedSubSkill = z.infer<typeof MountedSubSkillSchema>;
 export type SkillTargetInfo = z.infer<typeof SkillTargetInfoSchema>;
 export type SkillStatusResponse = z.infer<typeof SkillStatusResponseSchema>;
 export type InstallSkillInput = z.infer<typeof InstallSkillInputSchema>;
