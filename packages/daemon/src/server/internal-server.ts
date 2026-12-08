@@ -23,6 +23,7 @@ import {
   createProjectsRouter,
   createSessionsRouter,
   createSettingsRouter,
+  createSkillRouter,
   createStaticWebUiMiddleware,
   createTunnelRouter,
   handleRouteError,
@@ -101,6 +102,7 @@ export function createInternalServerApp(deps: InternalServerDeps): Hono {
       onShutdown: deps.onShutdown,
     }),
   );
+  app.route('/api', createSkillRouter());
 
   app.all('/local-mcp', (c) =>
     handleLocalMcpWebRequest(c.req.raw, {

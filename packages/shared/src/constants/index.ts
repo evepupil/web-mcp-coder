@@ -1,3 +1,5 @@
+export { AGENT_SKILL_NAME, WEB_MCP_CODER_SKILL_MD } from './agent-skill.js';
+
 // 守护进程与公网编程服务默认仅绑定回环地址，由双端口实现物理隔离
 export const DEFAULT_BIND_HOST = '127.0.0.1';
 export const DEFAULT_INTERNAL_PORT = 17880;

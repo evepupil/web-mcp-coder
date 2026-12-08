@@ -2,11 +2,14 @@ import type {
   ActivityLogEntry,
   ActivityLogFilter,
   CreateProjectInput,
+  InstallSkillResponse,
   OverviewStats,
   OverviewTimeRange,
   PluginSummary,
   ProjectConfig,
   PublicAuthConfig,
+  SkillStatusResponse,
+  SkillTargetId,
   SubagentSession,
   TunnelConfig,
   TunnelMode,
@@ -392,6 +395,21 @@ export class WebUiApiClient {
     await this.request<unknown>('/api/daemon/shutdown', {
       method: 'POST',
       body: {},
+    });
+  }
+
+  public getSkillRawUrl(): string {
+    return `${this.baseUrl}/api/skill/raw`;
+  }
+
+  public getSkillStatus(): Promise<SkillStatusResponse> {
+    return this.request<SkillStatusResponse>('/api/skill');
+  }
+
+  public installSkill(targets?: readonly SkillTargetId[]): Promise<InstallSkillResponse> {
+    return this.request<InstallSkillResponse>('/api/skill/install', {
+      method: 'POST',
+      body: targets !== undefined && targets.length > 0 ? { targets } : {},
     });
   }
 }

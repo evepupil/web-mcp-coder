@@ -3,6 +3,8 @@ import {
   DEFAULT_INTERNAL_PORT,
   DEFAULT_PUBLIC_PORT,
   type PublicAuthConfig,
+  type SkillStatusResponse,
+  type SkillTargetId,
   type TunnelMode,
 } from '@wmc/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +23,7 @@ import {
   useToast,
 } from '../../components/ui';
 import { extractErrorMessage } from '../shared/format';
+import { AgentSkillCard } from './AgentSkillCard';
 import { PublicAuthCard } from './PublicAuthCard';
 import { TunnelConfigCard, getTunnelStateMeta } from './TunnelConfigCard';
 
@@ -48,13 +51,16 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
   const { showToast } = useToast();
   const [tunnelInfo, setTunnelInfo] = useState<TunnelInfoResponse | null>(null);
   const [authInfo, setAuthInfo] = useState<AuthInfoResponse | null>(null);
+  const [skillStatus, setSkillStatus] = useState<SkillStatusResponse | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tunnelActionError, setTunnelActionError] = useState<string | null>(null);
+  const [skillActionError, setSkillActionError] = useState<string | null>(null);
   const [savingTunnel, setSavingTunnel] = useState(false);
   const [togglingTunnel, setTogglingTunnel] = useState(false);
   const [updatingAuthField, setUpdatingAuthField] = useState<string | null>(null);
   const [rotatingSecrets, setRotatingSecrets] = useState(false);
+  const [installingSkill, setInstallingSkill] = useState(false);
 
   const hasLoadedRef = useRef(false);
 
@@ -64,9 +70,16 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
         setInitialLoading(true);
       }
       try {
-        const [nextTunnel, nextAuth] = await Promise.all([api.getTunnel(), api.getAuth()]);
+        const [nextTunnel, nextAuth, nextSkill] = await Promise.all([
+          api.getTunnel(),
+          api.getAuth(),
+          api.getSkillStatus().catch(() => null),
+        ]);
         setTunnelInfo(nextTunnel);
         setAuthInfo(nextAuth);
+        if (nextSkill !== null) {
+          setSkillStatus(nextSkill);
+        }
         onTunnelChanged?.(nextTunnel);
         setError(null);
         hasLoadedRef.current = true;
@@ -180,6 +193,29 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
       setRotatingSecrets(false);
     }
   }, [api, onTunnelChanged, showToast]);
+
+  const handleInstallSkill = useCallback(
+    async (targets: readonly SkillTargetId[]) => {
+      setInstallingSkill(true);
+      setSkillActionError(null);
+      try {
+        const result = await api.installSkill(targets);
+        setSkillStatus({
+          name: result.name,
+          content: result.content,
+          targets: result.targets,
+        });
+        showToast(`已安装 Skill 到 ${result.installedPaths.length} 个目录`, 'success');
+      } catch (err) {
+        const msg = extractErrorMessage(err, '安装 Skill 失败');
+        setSkillActionError(msg);
+        showToast(msg, 'error');
+      } finally {
+        setInstallingSkill(false);
+      }
+    },
+    [api, showToast],
+  );
 
   const kpiItems = useMemo<KpiItem[]>(() => {
     const publicPort = health?.publicPort ?? DEFAULT_PUBLIC_PORT;
@@ -310,6 +346,14 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
           </pre>
         </div>
       </section>
+
+      <AgentSkillCard
+        skillStatus={skillStatus}
+        rawSkillUrl={api.getSkillRawUrl()}
+        installing={installingSkill}
+        actionError={skillActionError}
+        onInstall={(targets) => void handleInstallSkill(targets)}
+      />
     </div>
   );
 }

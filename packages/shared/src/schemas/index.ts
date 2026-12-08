@@ -4,5 +4,6 @@ export * from './events.js';
 export * from './log.js';
 export * from './plugin.js';
 export * from './project.js';
+export * from './skill.js';
 export * from './subagent.js';
 export * from './tunnel.js';

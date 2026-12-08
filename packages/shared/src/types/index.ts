@@ -7,6 +7,8 @@ import type {
   CreateProjectInputSchema,
   DaemonRuntimeInfoSchema,
   DaemonWsEventSchema,
+  InstallSkillInputSchema,
+  InstallSkillResponseSchema,
   LoggingConfigSchema,
   OverviewHourlyBucketSchema,
   OverviewProjectBreakdownSchema,
@@ -33,6 +35,9 @@ import type {
   ProjectConfigSchema,
   ProjectPermissionsSchema,
   PublicAuthConfigSchema,
+  SkillStatusResponseSchema,
+  SkillTargetIdSchema,
+  SkillTargetInfoSchema,
   SubagentConfigSchema,
   SubagentExecutionModeSchema,
   SubagentModelPreferenceSchema,
@@ -113,3 +118,9 @@ export type AppConfig = z.infer<typeof AppConfigSchema>;
 
 export type DaemonRuntimeInfo = z.infer<typeof DaemonRuntimeInfoSchema>;
 export type DaemonWsEvent = z.infer<typeof DaemonWsEventSchema>;
+
+export type SkillTargetId = z.infer<typeof SkillTargetIdSchema>;
+export type SkillTargetInfo = z.infer<typeof SkillTargetInfoSchema>;
+export type SkillStatusResponse = z.infer<typeof SkillStatusResponseSchema>;
+export type InstallSkillInput = z.infer<typeof InstallSkillInputSchema>;
+export type InstallSkillResponse = z.infer<typeof InstallSkillResponseSchema>;

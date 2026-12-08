@@ -1,7 +1,7 @@
 # 守护进程控制面与 CLI
 
 > 模块定位：承载仅绑定回环地址的内部控制端口（REST API + WebSocket 实时事件中心 + 本地主控 MCP）、守护进程统一装配启动入口以及 `wmc` 命令行工具（含后台自拉起与本地主控 MCP Stdio 桥接）  
-> 对应代码：`packages/daemon/src/server/internal-server.ts`、`packages/daemon/src/server/ws-hub.ts`、`packages/daemon/src/server/routes/`、`packages/daemon/src/local-mcp/`、`packages/daemon/src/runtime/`、`packages/daemon/src/bin.ts`、`packages/cli/`  
+> 对应代码：`packages/daemon/src/server/internal-server.ts`、`packages/daemon/src/server/ws-hub.ts`、`packages/daemon/src/server/routes/`、`packages/daemon/src/skill/`、`packages/daemon/src/local-mcp/`、`packages/daemon/src/runtime/`、`packages/daemon/src/bin.ts`、`packages/cli/`  
 > 所属 M 里程碑：[M2](../roadmap.md#里程碑总览)  
 > 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](../架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer) · [架构设计 · 第 5 层 交互表现层](../架构设计.md#25-第-5-层交互表现层presentation-layerdesktop--cli)  
 > 当前状态：已完成  
@@ -157,6 +157,7 @@ packages/cli/
 | `/api/plugins/:id/actions/:actionId` | `POST` | `X-Wmc-Token` | 调用指定插件动作（如 `webmcp-subagent` 的 `provider_status`、`login`、`run`、`list_sessions`、`close_session`） |
 | `/api/sessions`、`/api/sessions/:sessionId` | `GET` / `DELETE` | `X-Wmc-Token` | 查询或删除子代理会话记录 |
 | `/api/settings` | `GET` / `PATCH` | `X-Wmc-Token` | 查询或修改端口与日志保留策略 |
+| `/api/skill`、`/api/skill/raw`、`/api/skill/install` | `GET` / `POST` | 回环无密钥 | 查询本机主 AI 技能安装状态、下载原始 `SKILL.md` 及一键原子安装到 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills` |
 | `/api/daemon/shutdown` | `POST` | `X-Wmc-Token` | 异步触发守护进程优雅停机 |
 | `/ws` | `WebSocket` | `token` / Header | 实时推送 `activity_log`、`tunnel_status`、`projects_updated` 等事件 |
 | `/local-mcp` | `ALL` (Streamable HTTP) | `X-Wmc-Token` | 仅限本机访问的本地主控 MCP 入口，供本机主 Agent 调度子代理 |
@@ -239,3 +240,4 @@ packages/cli/
 - `2026-12-08`：在 `listenHonoServer` 中将 Node HTTP `requestTimeout` 设为 `0`，避免长耗时网页子代理任务（默认 10 分钟上限）在 5 分钟时被 Node 默认请求超时提前中断。
 - `2026-12-08`：`wmc subagent run` 新增 `--mode <chat|task>`、`--model`、`--async` / `--sync` 参数，新增 `wmc subagent poll <sessionId> [--wait] [--interval <ms>]` 命令与格式化器，支持异步派发并轮询追踪云端沙箱任务进度与结果。
 - `2026-12-08`：`/api/tunnel` 与 `wmc tunnel config` 新增 `protocol`（`http2` / `quic` / `auto`，默认 `http2`）传输协议字段支持，`wmc tunnel status` 同步展示当前传输协议。
+- `2026-12-08`：新增 `packages/daemon/src/skill/` 与 `/api/skill`、`/api/skill/raw`、`/api/skill/install` 内部控制面路由，支持工作台检测本机主 AI 技能目录状态并原子安装 `SKILL.md`。
