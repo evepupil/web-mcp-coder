@@ -36,6 +36,11 @@ export function listenHonoServer(
       },
     );
 
+    // 取消 Node 默认 5 分钟请求超时，避免长耗时网页子代理（默认 10 分钟上限）在半途被控制面提前掐断
+    if (server instanceof HttpServer) {
+      server.requestTimeout = 0;
+    }
+
     server.once('error', (error: Error) => {
       if (settled) {
         return;

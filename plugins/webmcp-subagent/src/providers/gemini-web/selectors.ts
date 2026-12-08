@@ -29,12 +29,22 @@ export const GEMINI_PROMPT_INPUT_SELECTORS: readonly string[] = [
 ];
 
 export const GEMINI_SEND_BUTTON_SELECTORS: readonly string[] = [
+  'button[aria-label="发送"]',
+  'button[aria-label="Send message"]',
+  'button[aria-label="Send"]',
+  'button[aria-label="提交"]',
+  'button[aria-label="Submit"]',
   'button.send-button',
   'button[data-test-id="send-button"]',
-  'button[aria-label="Send message"]',
   'button[aria-label="发送消息"]',
   'button[aria-label*="Send"]',
   'button[aria-label*="发送"]',
+  'button[aria-label*="提交"]',
+];
+
+export const GEMINI_USER_QUERY_SELECTORS: readonly string[] = [
+  'user-query',
+  '[data-message-author-role="user"]',
 ];
 
 export const GEMINI_STOP_GENERATING_SELECTORS: readonly string[] = [

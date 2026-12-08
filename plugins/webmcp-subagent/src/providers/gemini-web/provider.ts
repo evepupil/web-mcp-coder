@@ -2,6 +2,7 @@ import { WmcError } from '@wmc/shared';
 import type { Page } from 'playwright-core';
 import {
   DEFAULT_EDITOR_READY_TIMEOUT_MS,
+  DEFAULT_HISTORY_LOAD_TIMEOUT_MS,
   DEFAULT_LOGIN_CHECK_TIMEOUT_MS,
   DEFAULT_NAVIGATION_TIMEOUT_MS,
   DEFAULT_POLL_INTERVAL_MS,
@@ -17,9 +18,11 @@ import {
   findFirstVisibleLocator,
   isAnySelectorVisible,
   isLoginRedirectUrl,
+  isSpecificConversationUrl,
   normalizeConversationUrl,
   readLatestResponseSnapshot,
   waitForEditorOrLogin,
+  waitForExistingConversationHistory,
 } from './dom-actions.js';
 import {
   GEMINI_HOST_SUBSTRING,
@@ -54,7 +57,8 @@ export class GeminiWebProvider implements WebProvider {
         ? conversationUrl.trim()
         : this.baseUrl;
 
-    if (page.url() !== targetUrl) {
+    const didNavigate = page.url() !== targetUrl;
+    if (didNavigate) {
       await page.goto(targetUrl, {
         waitUntil: 'domcontentloaded',
         timeout: DEFAULT_NAVIGATION_TIMEOUT_MS,
@@ -76,6 +80,10 @@ export class GeminiWebProvider implements WebProvider {
         { details: { provider: this.id, targetUrl } },
       );
     }
+
+    if (didNavigate && isSpecificConversationUrl(targetUrl)) {
+      await waitForExistingConversationHistory(page, DEFAULT_HISTORY_LOAD_TIMEOUT_MS);
+    }
   }
 
   public async sendPromptAndAwaitReply(
@@ -91,7 +99,7 @@ export class GeminiWebProvider implements WebProvider {
     }
 
     const baseline = await readLatestResponseSnapshot(page);
-    await fillPromptAndSubmit(page, editor, params.prompt);
+    await fillPromptAndSubmit(page, editor, params.prompt, baseline.count);
 
     const deadline = Date.now() + params.timeoutMs;
     let autoConfirmedCount = 0;

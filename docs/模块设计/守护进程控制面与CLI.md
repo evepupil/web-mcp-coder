@@ -5,7 +5,7 @@
 > 所属 M 里程碑：[M2](file:///d:/project/web-mcp-coder/docs/roadmap.md#里程碑总览)  
 > 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](file:///d:/project/web-mcp-coder/docs/架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer) · [架构设计 · 第 5 层 交互表现层](file:///d:/project/web-mcp-coder/docs/架构设计.md#25-第-5-层交互表现层presentation-layerdesktop--cli)  
 > 当前状态：已完成  
-> 最近更新时间：2026-12-07
+> 最近更新时间：2026-12-08
 
 ---
 
@@ -236,3 +236,4 @@ packages/cli/
 - `2026-12-08`：守护进程入口 `packages/daemon/src/bin.ts` 支持自动探测同仓 `packages/web-ui/dist`；根目录 `package.json` 新增 `pnpm start` 与 `pnpm wmc` 一键启动脚本。
 - `2026-12-08`：按用户决策移除内部回环管理端口（`127.0.0.1:17880`）的 `daemon.token` 鉴权与 `/ui-config.json` 引导机制，保留本机回环绑定与 localhost/Tauri 来源 CORS 隔离；公网编程端口（`17881`）鉴权不受影响。
 - `2026-12-08`：修正停机释放顺序（先关停 WebSocket 与双端口 HTTP 并断开活跃 Keep-Alive 连接，再销毁插件宿主），防止停机窗口内出现「插件未注册」僵尸响应；同时使 `startDaemon()` 在未显式传入 `plugins` 时默认自动注册内置 `webmcp-subagent` 插件。
+- `2026-12-08`：在 `listenHonoServer` 中将 Node HTTP `requestTimeout` 设为 `0`，避免长耗时网页子代理任务（默认 10 分钟上限）在 5 分钟时被 Node 默认请求超时提前中断。
