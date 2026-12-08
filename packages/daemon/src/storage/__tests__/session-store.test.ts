@@ -131,4 +131,31 @@ describe('SessionStore', () => {
     expect(await store.delete(session.sessionId)).toBe(false);
     expect(await store.get(session.sessionId)).toBeNull();
   });
+
+  it('支持持久化任务模式、模型偏好、实时进度与最新回复内容', async () => {
+    const created = await store.create({
+      provider: 'gemini-web',
+      projectAlias: 'web-mcp',
+      mode: 'task',
+      model: 'carbon',
+      status: 'running',
+      progressText: '正在沙箱中执行测试',
+    });
+
+    expect(created.mode).toBe('task');
+    expect(created.model).toBe('carbon');
+    expect(created.progressText).toBe('正在沙箱中执行测试');
+    expect(created.lastReply).toBeNull();
+
+    const completed = await store.update(created.sessionId, {
+      status: 'idle',
+      progressText: null,
+      lastReply: '已完成模块重构并通过全部测试',
+      incrementTurnCount: 1,
+    });
+    expect(completed?.mode).toBe('task');
+    expect(completed?.progressText).toBeNull();
+    expect(completed?.lastReply).toBe('已完成模块重构并通过全部测试');
+    expect(completed?.turnCount).toBe(1);
+  });
 });

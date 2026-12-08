@@ -1,4 +1,9 @@
-import type { SubagentConfig, SubagentProviderStatus, SubagentWindowMode } from '@wmc/shared';
+import type {
+  SubagentConfig,
+  SubagentExecutionMode,
+  SubagentProviderStatus,
+  SubagentWindowMode,
+} from '@wmc/shared';
 import { LogIn, RefreshCw } from 'lucide-react';
 import { Button, CopyButton, SegmentedControl, Switch } from '../../components/ui';
 
@@ -11,9 +16,15 @@ export interface SubagentControlCardProps {
   readonly savingSetting: string | null;
   readonly onLogin: () => void;
   readonly onRefreshStatus: () => void;
+  readonly onChangeDefaultMode: (mode: SubagentExecutionMode) => void;
   readonly onChangeWindowMode: (mode: SubagentWindowMode) => void;
   readonly onChangeAutoConfirm: (enabled: boolean) => void;
 }
+
+const EXECUTION_MODE_OPTIONS = [
+  { value: 'chat', label: '对话' },
+  { value: 'task', label: '任务' },
+] as const;
 
 const WINDOW_MODE_OPTIONS = [
   { value: 'headless', label: '无头后台' },
@@ -29,6 +40,7 @@ export function SubagentControlCard({
   savingSetting,
   onLogin,
   onRefreshStatus,
+  onChangeDefaultMode,
   onChangeWindowMode,
   onChangeAutoConfirm,
 }: SubagentControlCardProps) {
@@ -69,24 +81,37 @@ export function SubagentControlCard({
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="text-[12px] font-medium text-[var(--text-secondary)]">运行模式</span>
-            <SegmentedControl<SubagentWindowMode>
-              options={WINDOW_MODE_OPTIONS}
-              value={config.windowMode}
-              disabled={savingSetting === 'windowMode'}
-              onChange={onChangeWindowMode}
-              ariaLabel="运行模式"
-            />
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[12px] font-medium text-[var(--text-secondary)]">默认模式</span>
+              <SegmentedControl<SubagentExecutionMode>
+                options={EXECUTION_MODE_OPTIONS}
+                value={config.defaultMode}
+                disabled={savingSetting === 'defaultMode'}
+                onChange={onChangeDefaultMode}
+                ariaLabel="默认执行模式"
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <span className="text-[12px] font-medium text-[var(--text-secondary)]">运行窗口</span>
+              <SegmentedControl<SubagentWindowMode>
+                options={WINDOW_MODE_OPTIONS}
+                value={config.windowMode}
+                disabled={savingSetting === 'windowMode'}
+                onChange={onChangeWindowMode}
+                ariaLabel="运行窗口"
+              />
+            </div>
           </div>
 
           <div className="flex items-center gap-2.5 text-[12px] text-[var(--text-secondary)]">
-            <span>自动点击「允许运行」弹窗</span>
+            <span>自动确认工具与沙箱权限弹窗</span>
             <Switch
               checked={config.autoConfirmToolDialog}
               loading={savingSetting === 'autoConfirmToolDialog'}
               onChange={onChangeAutoConfirm}
-              ariaLabel="自动点击允许运行弹窗"
+              ariaLabel="自动确认工具与沙箱权限弹窗"
             />
           </div>
         </div>

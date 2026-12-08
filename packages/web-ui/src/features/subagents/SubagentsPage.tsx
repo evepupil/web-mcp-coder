@@ -2,6 +2,7 @@ import {
   DEFAULT_SUBAGENT_CONFIG,
   type SubagentConfig,
   SubagentConfigSchema,
+  type SubagentExecutionMode,
   type SubagentProviderStatus,
   SubagentProviderStatusSchema,
   type SubagentSession,
@@ -143,6 +144,7 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
   const handleUpdateSetting = useCallback(
     async (
       patch: {
+        readonly defaultMode?: SubagentExecutionMode;
         readonly windowMode?: SubagentWindowMode;
         readonly autoConfirmToolDialog?: boolean;
       },
@@ -153,6 +155,7 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
       const previous = config;
       setConfig((prev) => ({
         ...prev,
+        ...(patch.defaultMode !== undefined ? { defaultMode: patch.defaultMode } : {}),
         ...(patch.windowMode !== undefined ? { windowMode: patch.windowMode } : {}),
         ...(patch.autoConfirmToolDialog !== undefined
           ? { autoConfirmToolDialog: patch.autoConfirmToolDialog }
@@ -160,6 +163,9 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
       }));
       try {
         const payload: Record<string, unknown> = {};
+        if (patch.defaultMode !== undefined) {
+          payload.defaultMode = patch.defaultMode;
+        }
         if (patch.windowMode !== undefined) {
           payload.windowMode = patch.windowMode;
         }
@@ -248,6 +254,7 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
       {
         label: '运行窗口',
         value: config.windowMode === 'headless' ? '无头后台' : '有头可见',
+        subtext: config.defaultMode === 'task' ? '默认任务模式' : '默认对话模式',
       },
       {
         label: '活跃会话',
@@ -302,6 +309,9 @@ export function SubagentsPage({ api, refreshSignal }: SubagentsPageProps) {
         savingSetting={savingSetting}
         onLogin={() => void handleLogin()}
         onRefreshStatus={() => void handleRefreshStatus()}
+        onChangeDefaultMode={(nextMode) =>
+          void handleUpdateSetting({ defaultMode: nextMode }, 'defaultMode')
+        }
         onChangeWindowMode={(nextMode) =>
           void handleUpdateSetting({ windowMode: nextMode }, 'windowMode')
         }

@@ -2,11 +2,24 @@ import { z } from 'zod';
 import {
   DEFAULT_SESSION_IDLE_TIMEOUT_MS,
   DEFAULT_SUBAGENT_TASK_TIMEOUT_MS,
+  DEFAULT_SUBAGENT_WORK_TIMEOUT_MS,
 } from '../constants/index.js';
 import { ToolCallStatusSchema } from './log.js';
 import { ProjectAliasSchema } from './project.js';
 
 export const SubagentWindowModeSchema = z.enum(['headless', 'headed']);
+
+// 网页子代理执行模式：chat 为轻快问答/代码修改，task 为自带云端沙箱虚拟机的长链路自主任务模式
+export const SubagentExecutionModeSchema = z.enum(['chat', 'task']);
+
+// 可选网页端模型档位：default 表示沿用页面当前所选模型不额外切换
+export const SubagentModelPreferenceSchema = z.enum([
+  'default',
+  'auto',
+  'hydrogen',
+  'neon',
+  'carbon',
+]);
 
 export const SubagentSessionStatusSchema = z.enum(['idle', 'running', 'closed', 'error']);
 
@@ -23,6 +36,8 @@ export const SubagentSessionSchema = z.object({
   sessionId: z.string().min(1),
   provider: z.string().min(1),
   projectAlias: z.string().min(1),
+  mode: SubagentExecutionModeSchema.default('chat'),
+  model: SubagentModelPreferenceSchema.default('default'),
   conversationUrl: z.string().nullable(),
   title: z.string(),
   status: SubagentSessionStatusSchema,
@@ -30,23 +45,31 @@ export const SubagentSessionSchema = z.object({
   createdAt: z.string().min(1),
   lastActiveAt: z.string().min(1),
   lastError: z.string().nullable(),
+  progressText: z.string().nullable().default(null),
+  lastReply: z.string().nullable().default(null),
 });
 
 export const SubagentConfigSchema = z.object({
   defaultProvider: z.string().min(1).default('gemini-web'),
+  defaultMode: SubagentExecutionModeSchema.default('chat'),
+  defaultModel: SubagentModelPreferenceSchema.default('default'),
   windowMode: SubagentWindowModeSchema.default('headless'),
   autoConfirmToolDialog: z.boolean().default(true),
   idleTimeoutMs: z.number().int().min(30_000).default(DEFAULT_SESSION_IDLE_TIMEOUT_MS),
   taskTimeoutMs: z.number().int().min(10_000).default(DEFAULT_SUBAGENT_TASK_TIMEOUT_MS),
+  workTaskTimeoutMs: z.number().int().min(30_000).default(DEFAULT_SUBAGENT_WORK_TIMEOUT_MS),
   browserExecutablePath: z.string().default(''),
 });
 
 export const DEFAULT_SUBAGENT_CONFIG: Readonly<z.infer<typeof SubagentConfigSchema>> = {
   defaultProvider: 'gemini-web',
+  defaultMode: 'chat',
+  defaultModel: 'default',
   windowMode: 'headless',
   autoConfirmToolDialog: true,
   idleTimeoutMs: DEFAULT_SESSION_IDLE_TIMEOUT_MS,
   taskTimeoutMs: DEFAULT_SUBAGENT_TASK_TIMEOUT_MS,
+  workTaskTimeoutMs: DEFAULT_SUBAGENT_WORK_TIMEOUT_MS,
   browserExecutablePath: '',
 };
 
@@ -55,6 +78,9 @@ export const SubagentRunInputSchema = z.object({
   prompt: z.string().min(1),
   provider: z.string().min(1).optional(),
   sessionId: z.string().min(1).optional(),
+  mode: SubagentExecutionModeSchema.optional(),
+  model: SubagentModelPreferenceSchema.optional(),
+  async: z.boolean().optional(),
   windowMode: SubagentWindowModeSchema.optional(),
 });
 
@@ -69,8 +95,31 @@ export const SubagentRunResultSchema = z.object({
   sessionId: z.string().min(1),
   provider: z.string().min(1),
   project: z.string().min(1),
+  mode: SubagentExecutionModeSchema,
+  model: SubagentModelPreferenceSchema,
+  status: SubagentSessionStatusSchema,
+  async: z.boolean(),
   reply: z.string(),
+  progressText: z.string().nullable().optional(),
   conversationUrl: z.string().nullable(),
   durationMs: z.number().nonnegative(),
   toolChanges: z.array(SubagentToolChangeSchema),
+});
+
+export const SubagentPollResultSchema = z.object({
+  sessionId: z.string().min(1),
+  provider: z.string().min(1),
+  project: z.string().min(1),
+  mode: SubagentExecutionModeSchema,
+  model: SubagentModelPreferenceSchema,
+  status: SubagentSessionStatusSchema,
+  turnCount: z.number().int().nonnegative(),
+  title: z.string(),
+  conversationUrl: z.string().nullable(),
+  progressText: z.string().nullable(),
+  reply: z.string().nullable(),
+  lastError: z.string().nullable(),
+  durationMs: z.number().nonnegative().nullable(),
+  toolChanges: z.array(SubagentToolChangeSchema),
+  lastActiveAt: z.string().min(1),
 });

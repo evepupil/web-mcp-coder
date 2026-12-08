@@ -91,15 +91,15 @@ export function SubagentSessionsTable({
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 text-[11px] leading-[16px] font-medium text-[var(--text-muted)]">
-                <th className="w-[172px] px-3 py-2 font-medium whitespace-nowrap">session_id</th>
-                <th className="w-[96px] px-2.5 py-2 font-medium whitespace-nowrap">Provider</th>
-                <th className="w-[132px] px-2.5 py-2 font-medium whitespace-nowrap">项目</th>
-                <th className="w-[56px] px-2.5 py-2 text-right font-medium whitespace-nowrap">
+                <th className="w-[168px] px-3 py-2 font-medium whitespace-nowrap">session_id</th>
+                <th className="w-[132px] px-2.5 py-2 font-medium whitespace-nowrap">Provider</th>
+                <th className="w-[120px] px-2.5 py-2 font-medium whitespace-nowrap">项目</th>
+                <th className="w-[52px] px-2.5 py-2 text-right font-medium whitespace-nowrap">
                   轮次
                 </th>
-                <th className="w-[88px] px-2.5 py-2 font-medium whitespace-nowrap">最后活跃</th>
-                <th className="w-[74px] px-2.5 py-2 font-medium whitespace-nowrap">状态</th>
-                <th className="w-[152px] px-3 py-2 text-right font-medium whitespace-nowrap">
+                <th className="w-[82px] px-2.5 py-2 font-medium whitespace-nowrap">最后活跃</th>
+                <th className="w-[116px] px-2.5 py-2 font-medium whitespace-nowrap">状态</th>
+                <th className="w-[148px] px-3 py-2 text-right font-medium whitespace-nowrap">
                   操作
                 </th>
               </tr>
@@ -127,10 +127,23 @@ export function SubagentSessionsTable({
                         <CopyButton text={session.sessionId} title="复制 session_id" />
                       </div>
                     </td>
-                    <td className="px-2.5 py-2 font-mono text-[var(--text-secondary)] whitespace-nowrap">
-                      {session.provider}
+                    <td className="px-2.5 py-2 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="font-mono text-[var(--text-secondary)]">
+                          {session.provider}
+                        </span>
+                        <span
+                          className={`rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[10px] leading-[12px] font-medium ${
+                            session.mode === 'task'
+                              ? 'border-[var(--accent-primary)]/30 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {session.mode === 'task' ? '任务' : '对话'}
+                        </span>
+                      </div>
                     </td>
-                    <td className="max-w-[128px] truncate px-2.5 py-2 font-mono font-medium text-[var(--text-primary)]">
+                    <td className="max-w-[120px] truncate px-2.5 py-2 font-mono font-medium text-[var(--text-primary)]">
                       <span title={session.projectAlias}>{session.projectAlias}</span>
                     </td>
                     <td className="px-2.5 py-2 text-right font-mono text-[var(--text-secondary)] tabular-nums">
@@ -149,9 +162,19 @@ export function SubagentSessionsTable({
                           label={formatSessionStatusLabel(session.status)}
                           pulse={statusMeta.pulse}
                         />
+                        {isRunning &&
+                        session.progressText !== null &&
+                        session.progressText.length > 0 ? (
+                          <span
+                            className="max-w-[132px] truncate text-[10px] text-[var(--text-muted)]"
+                            title={session.progressText}
+                          >
+                            {session.progressText}
+                          </span>
+                        ) : null}
                         {session.lastError !== null && session.lastError.length > 0 ? (
                           <span
-                            className="max-w-[120px] truncate text-[10px] text-[var(--status-danger)]"
+                            className="max-w-[132px] truncate text-[10px] text-[var(--status-danger)]"
                             title={session.lastError}
                           >
                             {session.lastError}

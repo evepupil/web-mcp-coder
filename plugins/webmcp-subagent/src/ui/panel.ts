@@ -91,17 +91,29 @@ export function createSubagentPanelProvider(service: SubagentService): PluginPan
       sessionId: session.sessionId,
       projectAlias: session.projectAlias,
       provider: session.provider,
+      mode: session.mode,
       title: session.title,
       status: session.status,
       turnCount: session.turnCount,
       lastActiveAt: session.lastActiveAt,
       conversationUrl: session.conversationUrl,
+      progressText: session.progressText,
     }));
 
     return {
       pluginId: WEBMCP_SUBAGENT_PLUGIN_ID,
       metrics: [loginMetric, sessionMetric, modeMetric, browserMetric],
       controls: [
+        {
+          type: 'segmented',
+          key: 'defaultMode',
+          label: '默认执行模式',
+          value: config.defaultMode,
+          options: [
+            { value: 'chat', label: '对话' },
+            { value: 'task', label: '任务' },
+          ],
+        },
         {
           type: 'segmented',
           key: 'windowMode',
@@ -115,7 +127,7 @@ export function createSubagentPanelProvider(service: SubagentService): PluginPan
         {
           type: 'toggle',
           key: 'autoConfirmToolDialog',
-          label: '自动确认工具运行弹窗',
+          label: '自动确认工具与沙箱权限弹窗',
           value: config.autoConfirmToolDialog,
         },
         {
@@ -177,6 +189,18 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
         if (sessionId !== undefined) {
           normalized.sessionId = sessionId;
         }
+        const mode = readOptionalString(payload, 'mode');
+        if (mode !== undefined) {
+          normalized.mode = mode;
+        }
+        const model = readOptionalString(payload, 'model');
+        if (model !== undefined) {
+          normalized.model = model;
+        }
+        const asyncMode = readOptionalBoolean(payload, 'async');
+        if (asyncMode !== undefined) {
+          normalized.async = asyncMode;
+        }
         const windowMode = readOptionalString(payload, 'windowMode', 'window-mode');
         if (windowMode !== undefined) {
           normalized.windowMode = windowMode;
@@ -190,6 +214,13 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
           );
         }
         return await service.runTask(parsed.data);
+      }
+      case 'poll_session': {
+        const sessionId = readOptionalString(payload, 'sessionId', 'session');
+        if (sessionId === undefined) {
+          throw new WmcError('INVALID_ARGUMENT', '缺少必填参数 sessionId。');
+        }
+        return await service.pollSession(sessionId);
       }
       case 'list_sessions': {
         const filter: PluginSessionFilter = {};

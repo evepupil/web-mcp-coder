@@ -6,6 +6,8 @@ import type {
   PluginSessionStorePort,
 } from '@wmc/plugin-sdk';
 import {
+  type SubagentExecutionMode,
+  type SubagentModelPreference,
   type SubagentSession,
   SubagentSessionSchema,
   type SubagentSessionStatus,
@@ -19,8 +21,8 @@ import {
 } from './sqlite-row.js';
 
 const SESSION_COLUMNS = `
-  session_id, provider, project_alias, conversation_url, title,
-  status, turn_count, created_at, last_active_at, last_error
+  session_id, provider, project_alias, mode, model, conversation_url, title,
+  status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply
 `;
 
 const DEFAULT_STALE_RUNNING_ERROR = '守护进程重启导致运行中会话中断';
@@ -29,6 +31,8 @@ export interface CreateSessionInput {
   sessionId?: string | undefined;
   provider: string;
   projectAlias: string;
+  mode?: SubagentExecutionMode | undefined;
+  model?: SubagentModelPreference | undefined;
   conversationUrl?: string | null | undefined;
   title?: string | undefined;
   status?: SubagentSessionStatus | undefined;
@@ -36,6 +40,8 @@ export interface CreateSessionInput {
   createdAt?: string | undefined;
   lastActiveAt?: string | undefined;
   lastError?: string | null | undefined;
+  progressText?: string | null | undefined;
+  lastReply?: string | null | undefined;
 }
 
 export interface SessionUpdatePatch extends PluginSessionPatch {
@@ -54,6 +60,22 @@ function toSessionStatus(value: string): SubagentSessionStatus {
   }
 }
 
+function toExecutionMode(value: string): SubagentExecutionMode {
+  return value === 'task' ? 'task' : 'chat';
+}
+
+function toModelPreference(value: string): SubagentModelPreference {
+  switch (value) {
+    case 'auto':
+    case 'hydrogen':
+    case 'neon':
+    case 'carbon':
+      return value;
+    default:
+      return 'default';
+  }
+}
+
 function mapSessionRow(raw: unknown): SubagentSession | null {
   if (!isSqlRecord(raw)) {
     return null;
@@ -62,6 +84,8 @@ function mapSessionRow(raw: unknown): SubagentSession | null {
     sessionId: readSqlString(raw, 'session_id'),
     provider: readSqlString(raw, 'provider'),
     projectAlias: readSqlString(raw, 'project_alias'),
+    mode: toExecutionMode(readSqlString(raw, 'mode')),
+    model: toModelPreference(readSqlString(raw, 'model')),
     conversationUrl: readSqlNullableString(raw, 'conversation_url'),
     title: readSqlString(raw, 'title'),
     status: toSessionStatus(readSqlString(raw, 'status')),
@@ -69,6 +93,8 @@ function mapSessionRow(raw: unknown): SubagentSession | null {
     createdAt: readSqlString(raw, 'created_at'),
     lastActiveAt: readSqlString(raw, 'last_active_at'),
     lastError: readSqlNullableString(raw, 'last_error'),
+    progressText: readSqlNullableString(raw, 'progress_text'),
+    lastReply: readSqlNullableString(raw, 'last_reply'),
   };
 }
 
@@ -134,6 +160,8 @@ export class SessionStore implements PluginSessionStorePort {
       sessionId: input.sessionId?.trim() || `sess_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
       provider: input.provider,
       projectAlias: input.projectAlias,
+      mode: input.mode ?? 'chat',
+      model: input.model ?? 'default',
       conversationUrl: input.conversationUrl ?? null,
       title: input.title ?? '',
       status: input.status ?? 'idle',
@@ -141,19 +169,23 @@ export class SessionStore implements PluginSessionStorePort {
       createdAt,
       lastActiveAt: input.lastActiveAt ?? createdAt,
       lastError: input.lastError ?? null,
+      progressText: input.progressText ?? null,
+      lastReply: input.lastReply ?? null,
     });
 
     this.db
       .prepare(
         `INSERT INTO subagent_sessions (
-           session_id, provider, project_alias, conversation_url, title,
-           status, turn_count, created_at, last_active_at, last_error
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           session_id, provider, project_alias, mode, model, conversation_url, title,
+           status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         session.sessionId,
         session.provider,
         session.projectAlias,
+        session.mode,
+        session.model,
         session.conversationUrl,
         session.title,
         session.status,
@@ -161,6 +193,8 @@ export class SessionStore implements PluginSessionStorePort {
         session.createdAt,
         session.lastActiveAt,
         session.lastError,
+        session.progressText,
+        session.lastReply,
       );
 
     return session;
@@ -173,6 +207,14 @@ export class SessionStore implements PluginSessionStorePort {
     const assignments: string[] = [];
     const params: SqlParam[] = [];
 
+    if (patch.mode !== undefined) {
+      assignments.push('mode = ?');
+      params.push(patch.mode);
+    }
+    if (patch.model !== undefined) {
+      assignments.push('model = ?');
+      params.push(patch.model);
+    }
     if (patch.conversationUrl !== undefined) {
       assignments.push('conversation_url = ?');
       params.push(patch.conversationUrl);
@@ -195,6 +237,14 @@ export class SessionStore implements PluginSessionStorePort {
     if (patch.lastError !== undefined) {
       assignments.push('last_error = ?');
       params.push(patch.lastError);
+    }
+    if (patch.progressText !== undefined) {
+      assignments.push('progress_text = ?');
+      params.push(patch.progressText);
+    }
+    if (patch.lastReply !== undefined) {
+      assignments.push('last_reply = ?');
+      params.push(patch.lastReply);
     }
 
     const lastActiveAt = patch.lastActiveAt ?? new Date().toISOString();

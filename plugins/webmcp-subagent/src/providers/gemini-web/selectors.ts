@@ -65,28 +65,92 @@ export const GEMINI_RESPONSE_BLOCK_SELECTORS: readonly string[] = [
   '[data-message-author-role="model"]',
 ];
 
-// 官方远程 MCP 工具调用确认弹窗按钮选择器：优先限定在对话框/确认容器内，减少误点普通页面按钮风险
-export const GEMINI_TOOL_CONFIRM_BUTTON_SELECTORS: readonly string[] = [
-  '[role="dialog"] button:has-text("允许运行")',
-  '[role="dialog"] button:has-text("确认运行")',
-  '[role="dialog"] button:has-text("允许")',
-  '[role="dialog"] button:has-text("Allow")',
-  '[role="dialog"] button:has-text("Run")',
-  '[role="dialog"] button:has-text("Confirm")',
-  '[role="alertdialog"] button:has-text("允许运行")',
-  '[role="alertdialog"] button:has-text("Allow")',
-  '[role="alertdialog"] button:has-text("Run")',
-  '[role="alertdialog"] button:has-text("Confirm")',
-  'mat-dialog-container button:has-text("允许运行")',
-  'mat-dialog-container button:has-text("Allow")',
-  'mat-dialog-container button:has-text("Run")',
-  'mat-dialog-container button:has-text("Confirm")',
-  'button:text-is("允许运行")',
-  'button:text-is("确认运行")',
-  'button:text-is("始终允许")',
-  'button:text-is("Allow once")',
-  'button:text-is("Allow always")',
-  'button:text-is("Allow")',
-  'button:text-is("Run tool")',
-  'button:text-is("Confirm")',
+// 新对话页面的「对话 / 任务」分段切换按钮选择器
+export const GEMINI_EXECUTION_MODE_SELECTORS: Readonly<Record<'chat' | 'task', readonly string[]>> =
+  {
+    chat: [
+      'button.gem-segmented-button-action:text-is("对话")',
+      'button.gem-segmented-button-action:text-is("Chat")',
+      'button.gem-segmented-button-action:has-text("对话")',
+      'button.gem-segmented-button-action:has-text("Chat")',
+    ],
+    task: [
+      'button.gem-segmented-button-action:text-is("任务")',
+      'button.gem-segmented-button-action:text-is("Task")',
+      'button.gem-segmented-button-action:text-is("Work")',
+      'button.gem-segmented-button-action:has-text("任务")',
+      'button.gem-segmented-button-action:has-text("Task")',
+      'button.gem-segmented-button-action:has-text("Work")',
+    ],
+  };
+
+export const GEMINI_MODEL_MENU_BUTTON_SELECTORS: readonly string[] = [
+  'button[data-test-id="bard-mode-menu-button"]',
+  'bard-mode-switcher button',
 ];
+
+export const GEMINI_MODEL_OPTION_LABELS: Readonly<
+  Record<'auto' | 'hydrogen' | 'neon' | 'carbon', readonly string[]>
+> = {
+  auto: ['自动', 'Auto'],
+  hydrogen: ['4 Hydrogen', 'Hydrogen'],
+  neon: ['4 Neon', 'Neon'],
+  carbon: ['4 Carbon', 'Carbon'],
+};
+
+// 任务模式与深度思考过程中的实时步骤展示节点
+export const GEMINI_PROGRESS_STEP_SELECTORS: readonly string[] = [
+  'spark-thinking-steps',
+  'thinking-overlay',
+];
+
+// 弹窗内允许自动点击确认的按钮文本片段（用于单次页面内高速扫描）
+export const GEMINI_DIALOG_CONFIRM_SUBSTRINGS: readonly string[] = [
+  '允许运行',
+  '确认运行',
+  '始终允许',
+  '仅允许一次',
+  '允许',
+  '批准',
+  '确认',
+  '继续',
+  '同意',
+  'allow',
+  'approve',
+  'run',
+  'confirm',
+  'continue',
+  'accept',
+  'proceed',
+];
+
+// 对话流内联渲染的沙箱权限与执行计划确认按钮精确文本（避免误点「开始使用」「是」等普通按钮）
+export const GEMINI_INLINE_CONFIRM_EXACT_LABELS: readonly string[] = [
+  '允许运行',
+  '确认运行',
+  '始终允许',
+  '仅允许一次',
+  '允许',
+  '允许访问',
+  '授予权限',
+  '批准',
+  '批准执行',
+  '确认执行',
+  '开始执行',
+  '确认计划',
+  '继续执行',
+  'allow once',
+  'allow always',
+  'allow',
+  'approve',
+  'run tool',
+  'run command',
+  'confirm plan',
+  'start execution',
+  'proceed',
+  'confirm',
+];
+
+// 自动确认必须跳过的普通交互区域与按钮（如右上角进度抽屉开关 .remy-plan-pill、底部追问卡片 .follow-up-button）
+export const GEMINI_CONFIRM_EXCLUDED_CLOSEST =
+  '.remy-plan-pill, .follow-up-button, input-area-v2, input-container, user-query, message-actions, bard-sidenav';

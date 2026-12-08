@@ -62,8 +62,37 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
             description: '已有会话 ID（传入则续接上下文）',
           },
           {
+            flags: '-m, --mode <mode>',
+            description: '执行模式（chat 对话 / task 云端沙箱任务）',
+          },
+          {
+            flags: '--model <model>',
+            description: '可选模型档位（default / auto / hydrogen / neon / carbon）',
+          },
+          {
+            flags: '--async',
+            description: '提交后立即返回 sessionId，配合 poll 查询进度与结果',
+          },
+          {
+            flags: '--sync',
+            description: '强制同步阻塞等待任务执行完成',
+          },
+          {
             flags: '--window-mode <mode>',
             description: '窗口模式（headless / headed）',
+          },
+        ],
+      },
+      {
+        name: 'poll',
+        description: '查询子代理会话的实时执行进度与最新回复结果',
+        actionEndpoint: `${ACTION_BASE}/poll_session`,
+        method: 'POST',
+        options: [
+          {
+            flags: '-s, --session <sessionId>',
+            description: '待查询的会话 ID',
+            required: true,
           },
         ],
       },

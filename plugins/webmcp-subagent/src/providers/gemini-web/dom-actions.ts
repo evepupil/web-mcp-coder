@@ -6,14 +6,16 @@ import {
   DEFAULT_SUBMIT_MAX_ATTEMPTS,
 } from '../../constants.js';
 import {
+  GEMINI_CONFIRM_EXCLUDED_CLOSEST,
+  GEMINI_DIALOG_CONFIRM_SUBSTRINGS,
   GEMINI_HOST_SUBSTRING,
+  GEMINI_INLINE_CONFIRM_EXACT_LABELS,
   GEMINI_LOGIN_INDICATOR_SELECTORS,
   GEMINI_LOGIN_URL_PREFIXES,
   GEMINI_PROMPT_INPUT_SELECTORS,
   GEMINI_RESPONSE_BLOCK_SELECTORS,
   GEMINI_SEND_BUTTON_SELECTORS,
   GEMINI_STOP_GENERATING_SELECTORS,
-  GEMINI_TOOL_CONFIRM_BUTTON_SELECTORS,
   GEMINI_USER_QUERY_SELECTORS,
 } from './selectors.js';
 
@@ -151,36 +153,108 @@ export async function readLatestResponseSnapshot(page: Page): Promise<ResponseSn
   return { count: 0, latestText: '' };
 }
 
+/**
+ * 在页面上下文内单次扫描所有待确认的弹窗与内联权限/计划按钮（< 1ms），避免多条选择器串行 CDP 往返拖慢轮询。
+ */
+async function scanConfirmButtons(page: Page, clickMatches: boolean): Promise<number> {
+  return await page
+    .evaluate(
+      ({ dialogSubstrings, inlineExactLabels, excludedSelector, shouldClick }) => {
+        const isInteractable = (button: Element): button is HTMLElement => {
+          if (!(button instanceof HTMLElement)) {
+            return false;
+          }
+          if (button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true') {
+            return false;
+          }
+          const rect = button.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) {
+            return false;
+          }
+          const style = window.getComputedStyle(button);
+          if (style.visibility === 'hidden' || style.display === 'none') {
+            return false;
+          }
+          return button.closest(excludedSelector) === null;
+        };
+
+        const exactSet = new Set(inlineExactLabels);
+        const matched = new Set<HTMLElement>();
+
+        const dialogButtons = document.querySelectorAll(
+          '[role="dialog"] button, [role="alertdialog"] button, mat-dialog-container button',
+        );
+        for (const button of dialogButtons) {
+          if (!isInteractable(button)) {
+            continue;
+          }
+          const normalized = (button.innerText || '').trim().toLowerCase();
+          if (normalized.length === 0 || normalized.length > 48) {
+            continue;
+          }
+          if (dialogSubstrings.some((token) => normalized.includes(token))) {
+            matched.add(button);
+          }
+        }
+
+        const inlineButtons = document.querySelectorAll('chat-window button');
+        for (const button of inlineButtons) {
+          if (!isInteractable(button)) {
+            continue;
+          }
+          const normalized = (button.innerText || '').trim().toLowerCase();
+          if (exactSet.has(normalized)) {
+            matched.add(button);
+          }
+        }
+
+        if (shouldClick) {
+          for (const button of matched) {
+            button.click();
+          }
+        }
+        return matched.size;
+      },
+      {
+        dialogSubstrings: GEMINI_DIALOG_CONFIRM_SUBSTRINGS,
+        inlineExactLabels: GEMINI_INLINE_CONFIRM_EXACT_LABELS,
+        excludedSelector: GEMINI_CONFIRM_EXCLUDED_CLOSEST,
+        shouldClick: clickMatches,
+      },
+    )
+    .catch(() => 0);
+}
+
+export async function hasPendingToolConfirmDialog(page: Page): Promise<boolean> {
+  return (await scanConfirmButtons(page, false)) > 0;
+}
+
 export async function clickPendingToolConfirmButtons(page: Page): Promise<number> {
-  let clickedCount = 0;
+  const clicked = await scanConfirmButtons(page, true);
+  if (clicked > 0) {
+    await page.waitForTimeout(250);
+  }
+  return clicked;
+}
 
-  for (const selector of GEMINI_TOOL_CONFIRM_BUTTON_SELECTORS) {
-    const buttons = page.locator(selector);
-    const total = await buttons.count().catch(() => 0);
+/**
+ * 提交新任务后短暂等待 Gemini URL 从 /app 落定为具体对话链接 /app/<id>，便于异步模式立即返回可跳转链接。
+ */
+export async function waitForConversationUrl(
+  page: Page,
+  timeoutMs: number,
+): Promise<string | null> {
+  const deadline = Date.now() + timeoutMs;
 
-    for (let index = 0; index < total; index += 1) {
-      const button = buttons.nth(index);
-      const visible = await button.isVisible().catch(() => false);
-      if (!visible) {
-        continue;
-      }
-      const enabled = await button.isEnabled().catch(() => false);
-      if (!enabled) {
-        continue;
-      }
-
-      const clicked = await button
-        .click({ timeout: 2_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (clicked) {
-        clickedCount += 1;
-        await page.waitForTimeout(250);
-      }
+  while (Date.now() < deadline) {
+    const current = page.url();
+    if (isSpecificConversationUrl(current)) {
+      return current;
     }
+    await page.waitForTimeout(250);
   }
 
-  return clickedCount;
+  return normalizeConversationUrl(page.url());
 }
 
 async function waitForEnabledSendButton(page: Page, timeoutMs: number): Promise<Locator | null> {

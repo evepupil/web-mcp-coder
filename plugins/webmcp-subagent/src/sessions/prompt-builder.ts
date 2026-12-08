@@ -1,10 +1,16 @@
-import type { PermissionScope, ProjectConfig, ProjectPermissions } from '@wmc/shared';
+import type {
+  PermissionScope,
+  ProjectConfig,
+  ProjectPermissions,
+  SubagentExecutionMode,
+} from '@wmc/shared';
 
 export interface BuildSubagentPromptParams {
   readonly project: ProjectConfig;
   readonly userPrompt: string;
   readonly isNewSession: boolean;
   readonly publicMcpUrl: string | null;
+  readonly mode?: SubagentExecutionMode | undefined;
 }
 
 const ORDERED_SCOPES: readonly PermissionScope[] = ['read', 'write', 'deleteMove', 'exec'];
@@ -71,15 +77,24 @@ export function buildSubagentPrompt(params: BuildSubagentPromptParams): string {
     headerLines.push(`编程 MCP 地址: ${trimmedMcpUrl}`);
   }
 
+  const mode = params.mode ?? 'chat';
   headerLines.push(
     '执行约束:',
     `1. 仅使用已挂载的远程编程 MCP 工具操作项目 "${project.alias}"（所有项目工具参数 project 均传 "${project.alias}"），禁止触碰其他项目。`,
     '2. 请遵守上述权限档位，不要尝试调用未开放权限对应的操作。',
-    '3. 完成所有代码阅读、修改或验证后，直接输出清晰简短的改动摘要（涉及文件、关键修改、命令结果与遗留风险）。',
-    '',
-    '--- 任务内容 ---',
-    trimmedPrompt,
   );
+  if (mode === 'task') {
+    headerLines.push(
+      '3. 当前为云端沙箱任务模式：可充分使用云端虚拟机完成多步骤代码分析、脚本验证与测试，并与已挂载的远程 MCP 工具配合交付最终结果。',
+      '4. 完成所有代码阅读、修改或验证后，直接输出清晰简短的改动摘要（涉及文件、关键修改、命令结果与遗留风险）。',
+    );
+  } else {
+    headerLines.push(
+      '3. 完成所有代码阅读、修改或验证后，直接输出清晰简短的改动摘要（涉及文件、关键修改、命令结果与遗留风险）。',
+    );
+  }
+
+  headerLines.push('', '--- 任务内容 ---', trimmedPrompt);
 
   return headerLines.join('\n');
 }

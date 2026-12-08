@@ -69,13 +69,17 @@ const MIGRATION_STATEMENTS: readonly string[] = [
     session_id TEXT PRIMARY KEY,
     provider TEXT NOT NULL,
     project_alias TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'chat',
+    model TEXT NOT NULL DEFAULT 'default',
     conversation_url TEXT,
     title TEXT NOT NULL,
     status TEXT NOT NULL,
     turn_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     last_active_at TEXT NOT NULL,
-    last_error TEXT
+    last_error TEXT,
+    progress_text TEXT,
+    last_reply TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_subagent_sessions_provider
     ON subagent_sessions (provider)`,
@@ -84,6 +88,36 @@ const MIGRATION_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_subagent_sessions_last_active_at
     ON subagent_sessions (last_active_at DESC)`,
 ];
+
+const SUBAGENT_SESSION_EXTRA_COLUMNS: readonly {
+  readonly name: string;
+  readonly definition: string;
+}[] = [
+  { name: 'mode', definition: "TEXT NOT NULL DEFAULT 'chat'" },
+  { name: 'model', definition: "TEXT NOT NULL DEFAULT 'default'" },
+  { name: 'progress_text', definition: 'TEXT' },
+  { name: 'last_reply', definition: 'TEXT' },
+];
+
+/**
+ * 为既有旧版 SQLite 数据库幂等补齐 subagent_sessions 新增列，确保升级零停机、不丢历史会话。
+ */
+function ensureSubagentSessionColumns(db: DatabaseSync): void {
+  const rows = db.prepare('PRAGMA table_info(subagent_sessions)').all() as Array<{
+    readonly name?: unknown;
+  }>;
+  const existingNames = new Set(
+    rows
+      .map((row) => (typeof row.name === 'string' ? row.name : ''))
+      .filter((name) => name.length > 0),
+  );
+
+  for (const column of SUBAGENT_SESSION_EXTRA_COLUMNS) {
+    if (!existingNames.has(column.name)) {
+      db.exec(`ALTER TABLE subagent_sessions ADD COLUMN ${column.name} ${column.definition}`);
+    }
+  }
+}
 
 export function openWmcDatabase(sqlitePath: string): DatabaseSync {
   if (sqlitePath !== ':memory:') {
@@ -98,6 +132,7 @@ export function openWmcDatabase(sqlitePath: string): DatabaseSync {
   for (const statement of MIGRATION_STATEMENTS) {
     db.exec(statement);
   }
+  ensureSubagentSessionColumns(db);
 
   return db;
 }

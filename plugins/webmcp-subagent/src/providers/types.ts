@@ -1,10 +1,40 @@
-import { WmcError } from '@wmc/shared';
+import { type SubagentExecutionMode, type SubagentModelPreference, WmcError } from '@wmc/shared';
 import type { Page } from 'playwright-core';
+
+export interface PromptProgressUpdate {
+  readonly conversationUrl?: string | null | undefined;
+  readonly progressText?: string | null | undefined;
+  readonly autoConfirmedCount?: number | undefined;
+}
+
+export interface SubmitPromptParams {
+  readonly prompt: string;
+  readonly mode: SubagentExecutionMode;
+  readonly model: SubagentModelPreference;
+  readonly isNewSession: boolean;
+}
+
+export interface SubmittedPromptHandle {
+  readonly conversationUrl: string | null;
+  readonly baselineCount: number;
+  readonly baselineText: string;
+}
+
+export interface AwaitReplyParams {
+  readonly autoConfirmToolDialog: boolean;
+  readonly timeoutMs: number;
+  readonly mode: SubagentExecutionMode;
+  readonly onProgress?: ((update: PromptProgressUpdate) => void) | undefined;
+}
 
 export interface SendPromptParams {
   readonly prompt: string;
   readonly autoConfirmToolDialog: boolean;
   readonly timeoutMs: number;
+  readonly mode?: SubagentExecutionMode | undefined;
+  readonly model?: SubagentModelPreference | undefined;
+  readonly isNewSession?: boolean | undefined;
+  readonly onProgress?: ((update: PromptProgressUpdate) => void) | undefined;
 }
 
 export interface SendPromptReply {
@@ -23,6 +53,12 @@ export interface WebProvider {
   readonly baseUrl: string;
   checkLoggedIn(page: Page): Promise<boolean>;
   openConversation(page: Page, conversationUrl: string | null): Promise<void>;
+  submitPrompt(page: Page, params: SubmitPromptParams): Promise<SubmittedPromptHandle>;
+  awaitReply(
+    page: Page,
+    handle: SubmittedPromptHandle,
+    params: AwaitReplyParams,
+  ): Promise<SendPromptReply>;
   sendPromptAndAwaitReply(page: Page, params: SendPromptParams): Promise<SendPromptReply>;
 }
 

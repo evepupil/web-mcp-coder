@@ -34,6 +34,9 @@ import type {
   ProjectPermissionsSchema,
   PublicAuthConfigSchema,
   SubagentConfigSchema,
+  SubagentExecutionModeSchema,
+  SubagentModelPreferenceSchema,
+  SubagentPollResultSchema,
   SubagentProviderStatusSchema,
   SubagentRunInputSchema,
   SubagentRunResultSchema,
@@ -76,6 +79,8 @@ export type OverviewToolRanking = z.infer<typeof OverviewToolRankingSchema>;
 export type OverviewStats = z.infer<typeof OverviewStatsSchema>;
 
 export type SubagentWindowMode = z.infer<typeof SubagentWindowModeSchema>;
+export type SubagentExecutionMode = z.infer<typeof SubagentExecutionModeSchema>;
+export type SubagentModelPreference = z.infer<typeof SubagentModelPreferenceSchema>;
 export type SubagentSessionStatus = z.infer<typeof SubagentSessionStatusSchema>;
 export type SubagentProviderStatus = z.infer<typeof SubagentProviderStatusSchema>;
 export type SubagentSession = z.infer<typeof SubagentSessionSchema>;
@@ -83,6 +88,7 @@ export type SubagentConfig = z.infer<typeof SubagentConfigSchema>;
 export type SubagentRunInput = z.infer<typeof SubagentRunInputSchema>;
 export type SubagentToolChange = z.infer<typeof SubagentToolChangeSchema>;
 export type SubagentRunResult = z.infer<typeof SubagentRunResultSchema>;
+export type SubagentPollResult = z.infer<typeof SubagentPollResultSchema>;
 
 export type PluginPanelMetricTone = z.infer<typeof PluginPanelMetricToneSchema>;
 export type PluginPanelMetric = z.infer<typeof PluginPanelMetricSchema>;

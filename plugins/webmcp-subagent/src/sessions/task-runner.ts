@@ -3,9 +3,12 @@ import type { PluginRuntimeContext } from '@wmc/plugin-sdk';
 import {
   type ProjectConfig,
   type SubagentConfig,
+  type SubagentExecutionMode,
+  type SubagentModelPreference,
   type SubagentRunInput,
   type SubagentRunResult,
   type SubagentSession,
+  type SubagentToolChange,
   type SubagentWindowMode,
   WmcError,
   isWmcError,
@@ -14,6 +17,13 @@ import type { DetectedBrowser, ManagedBrowserPool } from '../browser/index.js';
 import type { WebProvider } from '../providers/index.js';
 import { extractToolChangesFromLogs, formatSubagentResultSummary } from './helpers.js';
 import { buildSessionTitle, buildSubagentPrompt } from './prompt-builder.js';
+
+const PROGRESS_FLUSH_INTERVAL_MS = 1_500;
+
+export interface CompletedTurnMeta {
+  readonly durationMs: number;
+  readonly toolChanges: readonly SubagentToolChange[];
+}
 
 export interface ResolveOrCreateSessionParams {
   readonly ctx: PluginRuntimeContext;
@@ -24,11 +34,14 @@ export interface ResolveOrCreateSessionParams {
 }
 
 /**
- * 解析已有 session_id 或创建全新持久化会话，强制校验项目绑定与关闭状态防止跨项目串台。
+ * 解析已有 session_id 或创建全新持久化会话，强制校验项目绑定、模式一致性与关闭状态防止串台。
  */
-export async function resolveOrCreateSession(
-  params: ResolveOrCreateSessionParams,
-): Promise<{ readonly session: SubagentSession; readonly provider: WebProvider }> {
+export async function resolveOrCreateSession(params: ResolveOrCreateSessionParams): Promise<{
+  readonly session: SubagentSession;
+  readonly provider: WebProvider;
+  readonly mode: SubagentExecutionMode;
+  readonly model: SubagentModelPreference;
+}> {
   const { ctx, input, config } = params;
 
   if (input.sessionId !== undefined) {
@@ -51,13 +64,24 @@ export async function resolveOrCreateSession(
         `会话 "${input.sessionId}" 绑定于 Provider "${existing.provider}"，与参数 "${input.provider}" 冲突。`,
       );
     }
+    if (input.mode !== undefined && existing.mode !== input.mode) {
+      throw new WmcError(
+        'INVALID_ARGUMENT',
+        `会话 "${input.sessionId}" 创建时为 "${existing.mode}" 模式，无法在既有会话中切换为 "${input.mode}" 模式，请新建会话。`,
+      );
+    }
+    const model: SubagentModelPreference = input.model ?? existing.model;
     return {
       session: existing,
       provider: params.resolveProvider(existing.provider),
+      mode: existing.mode,
+      model,
     };
   }
 
   const provider = params.resolveProvider(input.provider ?? config.defaultProvider);
+  const mode: SubagentExecutionMode = input.mode ?? config.defaultMode;
+  const model: SubagentModelPreference = input.model ?? config.defaultModel;
   const nowIso = new Date().toISOString();
   const sessionId = `sess_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
@@ -65,6 +89,8 @@ export async function resolveOrCreateSession(
     sessionId,
     provider: provider.id,
     projectAlias: input.project,
+    mode,
+    model,
     conversationUrl: null,
     title: buildSessionTitle(input.prompt),
     status: 'idle',
@@ -72,10 +98,12 @@ export async function resolveOrCreateSession(
     createdAt: nowIso,
     lastActiveAt: nowIso,
     lastError: null,
+    progressText: null,
+    lastReply: null,
   });
   await params.onSessionsChanged();
 
-  return { session: created, provider };
+  return { session: created, provider, mode, model };
 }
 
 export interface ExecuteSubagentTurnParams {
@@ -86,20 +114,25 @@ export interface ExecuteSubagentTurnParams {
   readonly profileDir: string;
   readonly project: ProjectConfig;
   readonly userPrompt: string;
+  readonly mode: SubagentExecutionMode;
+  readonly model: SubagentModelPreference;
   readonly windowMode: SubagentWindowMode;
   readonly browser: DetectedBrowser;
   readonly config: SubagentConfig;
+  readonly onSubmitted?: ((info: { readonly conversationUrl: string | null }) => void) | undefined;
+  readonly onTurnCompleted?: ((meta: CompletedTurnMeta) => void) | undefined;
   readonly onLoginStateObserved: (providerId: string, loggedIn: boolean, checkedAt: string) => void;
   readonly onSessionsChanged: () => Promise<void>;
 }
 
 /**
- * 执行单轮排队后的子代理对话：更新会话状态、驱动受控网页、按时间窗口归集本机 MCP 改动并写入活动日志。
+ * 执行单轮排队后的子代理对话/任务：更新会话状态、驱动受控网页、实时同步进度、按时间窗口归集本机 MCP 改动并写入活动日志。
  */
 export async function executeSubagentTurn(
   params: ExecuteSubagentTurnParams,
 ): Promise<SubagentRunResult> {
-  const { ctx, browserPool, sessionId, provider, project, windowMode, config } = params;
+  const { ctx, browserPool, sessionId, provider, project, mode, model, windowMode, config } =
+    params;
 
   const latestSession = await ctx.sessions.get(sessionId);
   if (latestSession === null || latestSession.status === 'closed') {
@@ -108,11 +141,15 @@ export async function executeSubagentTurn(
 
   const startPerf = performance.now();
   const taskStartIso = new Date().toISOString();
+  const initialProgress = mode === 'task' ? '正在启动云端任务…' : '正在发送指令…';
 
   await ctx.sessions.update(sessionId, {
+    mode,
+    model,
     status: 'running',
     lastActiveAt: taskStartIso,
     lastError: null,
+    progressText: initialProgress,
   });
   await params.onSessionsChanged();
 
@@ -123,15 +160,59 @@ export async function executeSubagentTurn(
     userPrompt: params.userPrompt,
     isNewSession,
     publicMcpUrl: publicEndpoint.mcpUrl,
+    mode,
   });
+  const timeoutMs = mode === 'task' ? config.workTaskTimeoutMs : config.taskTimeoutMs;
 
   const argsJson = JSON.stringify({
     project: project.alias,
     provider: provider.id,
     sessionId,
+    mode,
+    model,
     windowMode,
     isNewSession,
   });
+
+  let lastProgressFlushMs = 0;
+  let lastFlushedUrl: string | null = latestSession.conversationUrl;
+  let lastFlushedProgress: string | null = initialProgress;
+  let progressChain: Promise<void> = Promise.resolve();
+
+  const enqueueProgressUpdate = (
+    nextUrl: string | null | undefined,
+    nextProgress: string | null | undefined,
+    force = false,
+  ): void => {
+    const now = Date.now();
+    const resolvedUrl = nextUrl ?? lastFlushedUrl;
+    const resolvedProgress = nextProgress !== undefined ? nextProgress : lastFlushedProgress;
+    const urlChanged = resolvedUrl !== lastFlushedUrl;
+    const progressChanged = resolvedProgress !== lastFlushedProgress;
+
+    if (
+      !force &&
+      !urlChanged &&
+      (!progressChanged || now - lastProgressFlushMs < PROGRESS_FLUSH_INTERVAL_MS)
+    ) {
+      return;
+    }
+
+    lastProgressFlushMs = now;
+    lastFlushedUrl = resolvedUrl;
+    lastFlushedProgress = resolvedProgress;
+
+    progressChain = progressChain
+      .then(async () => {
+        await ctx.sessions.update(sessionId, {
+          conversationUrl: resolvedUrl,
+          progressText: resolvedProgress,
+          lastActiveAt: new Date().toISOString(),
+        });
+        await params.onSessionsChanged();
+      })
+      .catch(() => undefined);
+  };
 
   try {
     const replyResult = await browserPool.withSessionPage(
@@ -144,17 +225,35 @@ export async function executeSubagentTurn(
       },
       async (page) => {
         await provider.openConversation(page, latestSession.conversationUrl);
-        return await provider.sendPromptAndAwaitReply(page, {
+        const handle = await provider.submitPrompt(page, {
           prompt: fullPrompt,
+          mode,
+          model,
+          isNewSession,
+        });
+
+        const submittedUrl = handle.conversationUrl ?? latestSession.conversationUrl;
+        const submittedProgress = mode === 'task' ? '云端沙箱任务执行中…' : '等待网页子代理回复…';
+        enqueueProgressUpdate(submittedUrl, submittedProgress, true);
+        await progressChain;
+        params.onSubmitted?.({ conversationUrl: submittedUrl });
+
+        return await provider.awaitReply(page, handle, {
           autoConfirmToolDialog: config.autoConfirmToolDialog,
-          timeoutMs: config.taskTimeoutMs,
+          timeoutMs,
+          mode,
+          onProgress: (update) => {
+            enqueueProgressUpdate(update.conversationUrl, update.progressText, false);
+          },
         });
       },
     );
 
+    await progressChain;
+
     const taskEndIso = new Date().toISOString();
     const durationMs = Math.max(0, Math.round(performance.now() - startPerf));
-    const finalConversationUrl = replyResult.conversationUrl ?? latestSession.conversationUrl;
+    const finalConversationUrl = replyResult.conversationUrl ?? lastFlushedUrl;
 
     params.onLoginStateObserved(provider.id, true, taskEndIso);
 
@@ -173,7 +272,10 @@ export async function executeSubagentTurn(
       turnCount: latestSession.turnCount + 1,
       lastActiveAt: taskEndIso,
       lastError: null,
+      progressText: null,
+      lastReply: replyResult.reply,
     });
+    params.onTurnCompleted?.({ durationMs, toolChanges });
     await params.onSessionsChanged();
 
     await ctx.recordActivityLog({
@@ -181,7 +283,7 @@ export async function executeSubagentTurn(
       source: 'subagent',
       projectAlias: project.alias,
       toolName: 'subagent_run',
-      targetSummary: `${provider.id} · ${sessionId}`,
+      targetSummary: `${provider.id} (${mode}) · ${sessionId}`,
       argsJson,
       resultSummary: formatSubagentResultSummary(
         replyResult.reply,
@@ -197,12 +299,19 @@ export async function executeSubagentTurn(
       sessionId,
       provider: provider.id,
       project: project.alias,
+      mode,
+      model,
+      status: 'idle',
+      async: false,
       reply: replyResult.reply,
+      progressText: null,
       conversationUrl: finalConversationUrl,
       durationMs,
       toolChanges,
     };
   } catch (error: unknown) {
+    await progressChain;
+
     const endIso = new Date().toISOString();
     const durationMs = Math.max(0, Math.round(performance.now() - startPerf));
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -216,6 +325,7 @@ export async function executeSubagentTurn(
       status: 'error',
       lastActiveAt: endIso,
       lastError: errorMessage,
+      progressText: null,
     });
     await params.onSessionsChanged();
 
@@ -225,7 +335,7 @@ export async function executeSubagentTurn(
         source: 'subagent',
         projectAlias: project.alias,
         toolName: 'subagent_run',
-        targetSummary: `${provider.id} · ${sessionId}`,
+        targetSummary: `${provider.id} (${mode}) · ${sessionId}`,
         argsJson,
         resultSummary: errorMessage,
         durationMs,

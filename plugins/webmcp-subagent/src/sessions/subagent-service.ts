@@ -4,6 +4,7 @@ import {
   DEFAULT_SUBAGENT_CONFIG,
   type SubagentConfig,
   SubagentConfigSchema,
+  type SubagentPollResult,
   type SubagentProviderStatus,
   type SubagentRunInput,
   SubagentRunInputSchema,
@@ -22,7 +23,11 @@ import { PROFILES_DIR_NAME, WEBMCP_SUBAGENT_PLUGIN_ID } from '../constants.js';
 import type { ProviderRegistry, WebProvider } from '../providers/index.js';
 import { formatZodIssues, hasPersistedBrowserProfile } from './helpers.js';
 import { SessionTaskQueue } from './session-pool.js';
-import { executeSubagentTurn, resolveOrCreateSession } from './task-runner.js';
+import {
+  type CompletedTurnMeta,
+  executeSubagentTurn,
+  resolveOrCreateSession,
+} from './task-runner.js';
 
 export interface SubagentServiceOptions {
   readonly ctx: PluginRuntimeContext;
@@ -58,6 +63,8 @@ export class SubagentService {
   private readonly browserPool: ManagedBrowserPool;
   private readonly taskQueue: SessionTaskQueue;
   private readonly loginStatusCache = new Map<string, ProviderLoginCacheEntry>();
+  private readonly completedTurnMeta = new Map<string, CompletedTurnMeta>();
+  private readonly runningTurnStartMs = new Map<string, number>();
 
   public constructor(options: SubagentServiceOptions) {
     this.ctx = options.ctx;
@@ -175,7 +182,7 @@ export class SubagentService {
     const config = await this.getConfig();
     const browser = await this.requireBrowser(config);
     const windowMode: SubagentWindowMode = input.windowMode ?? config.windowMode;
-    const { session, provider } = await resolveOrCreateSession({
+    const { session, provider, mode, model } = await resolveOrCreateSession({
       ctx: this.ctx,
       input,
       config,
@@ -183,24 +190,163 @@ export class SubagentService {
       onSessionsChanged: () => this.broadcastSessions(),
     });
 
-    return await this.taskQueue.enqueue(session.sessionId, async () => {
-      return await executeSubagentTurn({
-        ctx: this.ctx,
-        browserPool: this.browserPool,
-        sessionId: session.sessionId,
-        provider,
-        profileDir: this.getProfileDir(provider.id),
-        project,
-        userPrompt: input.prompt,
-        windowMode,
-        browser,
-        config,
-        onLoginStateObserved: (id, loggedIn, lastCheckedAt) => {
-          this.loginStatusCache.set(id, { loggedIn, lastCheckedAt });
-        },
-        onSessionsChanged: () => this.broadcastSessions(),
-      });
+    // task（Work 沙箱）模式默认走异步派发防超时阻塞；chat 模式默认同步等待，均可由 input.async 显式覆盖
+    const asyncMode = input.async ?? mode === 'task';
+
+    if (!asyncMode) {
+      this.runningTurnStartMs.set(session.sessionId, performance.now());
+      try {
+        return await this.taskQueue.enqueue(session.sessionId, async () => {
+          return await executeSubagentTurn({
+            ctx: this.ctx,
+            browserPool: this.browserPool,
+            sessionId: session.sessionId,
+            provider,
+            profileDir: this.getProfileDir(provider.id),
+            project,
+            userPrompt: input.prompt,
+            mode,
+            model,
+            windowMode,
+            browser,
+            config,
+            onTurnCompleted: (meta) => {
+              this.completedTurnMeta.set(session.sessionId, meta);
+            },
+            onLoginStateObserved: (id, loggedIn, lastCheckedAt) => {
+              this.loginStatusCache.set(id, { loggedIn, lastCheckedAt });
+            },
+            onSessionsChanged: () => this.broadcastSessions(),
+          });
+        });
+      } finally {
+        this.runningTurnStartMs.delete(session.sessionId);
+      }
+    }
+
+    if (this.taskQueue.isSessionBusy(session.sessionId)) {
+      throw new WmcError(
+        'SUBAGENT_BUSY',
+        `会话 "${session.sessionId}" 正在执行任务，请先调用 subagent_poll 等待完成或新建会话。`,
+      );
+    }
+
+    const dispatchStart = performance.now();
+    this.runningTurnStartMs.set(session.sessionId, dispatchStart);
+
+    let resolveSubmitted: ((info: { readonly conversationUrl: string | null }) => void) | null =
+      null;
+    let rejectSubmitted: ((error: unknown) => void) | null = null;
+    let settledSubmitted = false;
+
+    const submittedPromise = new Promise<{ readonly conversationUrl: string | null }>(
+      (resolve, reject) => {
+        resolveSubmitted = resolve;
+        rejectSubmitted = reject;
+      },
+    );
+
+    const backgroundExecution = this.taskQueue.enqueue(session.sessionId, async () => {
+      try {
+        return await executeSubagentTurn({
+          ctx: this.ctx,
+          browserPool: this.browserPool,
+          sessionId: session.sessionId,
+          provider,
+          profileDir: this.getProfileDir(provider.id),
+          project,
+          userPrompt: input.prompt,
+          mode,
+          model,
+          windowMode,
+          browser,
+          config,
+          onSubmitted: (info) => {
+            if (!settledSubmitted) {
+              settledSubmitted = true;
+              resolveSubmitted?.(info);
+            }
+          },
+          onTurnCompleted: (meta) => {
+            this.completedTurnMeta.set(session.sessionId, meta);
+          },
+          onLoginStateObserved: (id, loggedIn, lastCheckedAt) => {
+            this.loginStatusCache.set(id, { loggedIn, lastCheckedAt });
+          },
+          onSessionsChanged: () => this.broadcastSessions(),
+        });
+      } finally {
+        this.runningTurnStartMs.delete(session.sessionId);
+      }
     });
+
+    backgroundExecution.then(
+      (completed) => {
+        if (!settledSubmitted) {
+          settledSubmitted = true;
+          resolveSubmitted?.({ conversationUrl: completed.conversationUrl });
+        }
+      },
+      (error: unknown) => {
+        if (!settledSubmitted) {
+          settledSubmitted = true;
+          rejectSubmitted?.(error);
+        }
+      },
+    );
+
+    const submitted = await submittedPromise;
+    return {
+      sessionId: session.sessionId,
+      provider: provider.id,
+      project: project.alias,
+      mode,
+      model,
+      status: 'running',
+      async: true,
+      reply: '',
+      progressText: mode === 'task' ? '云端沙箱任务执行中…' : '子代理正在生成回复…',
+      conversationUrl: submitted.conversationUrl,
+      durationMs: Math.max(0, Math.round(performance.now() - dispatchStart)),
+      toolChanges: [],
+    };
+  }
+
+  public async pollSession(sessionId: string): Promise<SubagentPollResult> {
+    const trimmedId = sessionId.trim();
+    if (trimmedId.length === 0) {
+      throw new WmcError('INVALID_ARGUMENT', 'sessionId 不能为空。');
+    }
+
+    const session = await this.ctx.sessions.get(trimmedId);
+    if (session === null) {
+      throw new WmcError('INVALID_ARGUMENT', `未找到会话 "${trimmedId}"。`);
+    }
+
+    const completedMeta = this.completedTurnMeta.get(trimmedId);
+    const runningStart = this.runningTurnStartMs.get(trimmedId);
+    const durationMs =
+      session.status === 'running' && runningStart !== undefined
+        ? Math.max(0, Math.round(performance.now() - runningStart))
+        : (completedMeta?.durationMs ?? null);
+
+    return {
+      sessionId: session.sessionId,
+      provider: session.provider,
+      project: session.projectAlias,
+      mode: session.mode,
+      model: session.model,
+      status: session.status,
+      turnCount: session.turnCount,
+      title: session.title,
+      conversationUrl: session.conversationUrl,
+      progressText: session.progressText,
+      reply: session.lastReply,
+      lastError: session.lastError,
+      durationMs,
+      toolChanges: completedMeta !== undefined ? [...completedMeta.toolChanges] : [],
+      lastActiveAt: session.lastActiveAt,
+    };
   }
 
   public async listSessions(filter?: PluginSessionFilter): Promise<SubagentSession[]> {
@@ -222,8 +368,11 @@ export class SubagentService {
     }
 
     await this.browserPool.closeSessionPage(existing.provider, trimmedId);
+    this.completedTurnMeta.delete(trimmedId);
+    this.runningTurnStartMs.delete(trimmedId);
     const updated = await this.ctx.sessions.update(trimmedId, {
       status: 'closed',
+      progressText: null,
       lastActiveAt: new Date().toISOString(),
     });
     await this.broadcastSessions();

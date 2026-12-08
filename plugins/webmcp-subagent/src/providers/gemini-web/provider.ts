@@ -11,28 +11,43 @@ import {
   GEMINI_WEB_PROVIDER_ID,
   GEMINI_WEB_URL,
 } from '../../constants.js';
-import type { SendPromptParams, SendPromptReply, WebProvider } from '../types.js';
+import type {
+  AwaitReplyParams,
+  SendPromptParams,
+  SendPromptReply,
+  SubmitPromptParams,
+  SubmittedPromptHandle,
+  WebProvider,
+} from '../types.js';
 import {
   clickPendingToolConfirmButtons,
   fillPromptAndSubmit,
   findFirstVisibleLocator,
+  hasPendingToolConfirmDialog,
   isAnySelectorVisible,
   isLoginRedirectUrl,
   isSpecificConversationUrl,
   normalizeConversationUrl,
   readLatestResponseSnapshot,
+  waitForConversationUrl,
   waitForEditorOrLogin,
   waitForExistingConversationHistory,
 } from './dom-actions.js';
 import {
+  readLiveProgressText,
+  selectExecutionMode,
+  selectModelPreference,
+} from './mode-controls.js';
+import {
   GEMINI_HOST_SUBSTRING,
   GEMINI_PROMPT_INPUT_SELECTORS,
   GEMINI_STOP_GENERATING_SELECTORS,
-  GEMINI_TOOL_CONFIRM_BUTTON_SELECTORS,
 } from './selectors.js';
 
+const CONVERSATION_URL_CAPTURE_TIMEOUT_MS = 4_000;
+
 /**
- * Gemini 网页版（gemini.google.com）子代理 Provider 实现。
+ * Gemini 网页版（gemini.google.com）子代理 Provider 实现，支持「对话（chat）」与「任务（task / Work 沙箱）」双模式。
  */
 export class GeminiWebProvider implements WebProvider {
   public readonly id = GEMINI_WEB_PROVIDER_ID;
@@ -86,10 +101,17 @@ export class GeminiWebProvider implements WebProvider {
     }
   }
 
-  public async sendPromptAndAwaitReply(
+  public async submitPrompt(
     page: Page,
-    params: SendPromptParams,
-  ): Promise<SendPromptReply> {
+    params: SubmitPromptParams,
+  ): Promise<SubmittedPromptHandle> {
+    if (params.isNewSession) {
+      await selectExecutionMode(page, params.mode);
+    }
+    if (params.model !== 'default') {
+      await selectModelPreference(page, params.model);
+    }
+
     const editor = await findFirstVisibleLocator(page, GEMINI_PROMPT_INPUT_SELECTORS);
     if (editor === null) {
       if (isLoginRedirectUrl(page.url())) {
@@ -100,11 +122,26 @@ export class GeminiWebProvider implements WebProvider {
 
     const baseline = await readLatestResponseSnapshot(page);
     await fillPromptAndSubmit(page, editor, params.prompt, baseline.count);
+    const conversationUrl = await waitForConversationUrl(page, CONVERSATION_URL_CAPTURE_TIMEOUT_MS);
 
+    return {
+      conversationUrl,
+      baselineCount: baseline.count,
+      baselineText: baseline.latestText,
+    };
+  }
+
+  public async awaitReply(
+    page: Page,
+    handle: SubmittedPromptHandle,
+    params: AwaitReplyParams,
+  ): Promise<SendPromptReply> {
     const deadline = Date.now() + params.timeoutMs;
     let autoConfirmedCount = 0;
     let stablePolls = 0;
     let lastObservedText = '';
+    let lastReportedUrl = handle.conversationUrl;
+    let lastReportedProgress: string | null = null;
 
     while (Date.now() < deadline) {
       if (isLoginRedirectUrl(page.url())) {
@@ -119,23 +156,38 @@ export class GeminiWebProvider implements WebProvider {
         if (clickedNow > 0) {
           autoConfirmedCount += clickedNow;
           stablePolls = 0;
+          params.onProgress?.({ autoConfirmedCount });
           await page.waitForTimeout(DEFAULT_POLL_INTERVAL_MS);
           continue;
         }
       }
 
+      const currentUrl = normalizeConversationUrl(page.url());
+      const progressText = await readLiveProgressText(page);
+      if (
+        (currentUrl !== null && currentUrl !== lastReportedUrl) ||
+        progressText !== lastReportedProgress
+      ) {
+        if (currentUrl !== null) {
+          lastReportedUrl = currentUrl;
+        }
+        lastReportedProgress = progressText;
+        params.onProgress?.({
+          conversationUrl: lastReportedUrl,
+          progressText,
+          autoConfirmedCount,
+        });
+      }
+
       const isGenerating = await isAnySelectorVisible(page, GEMINI_STOP_GENERATING_SELECTORS);
-      const hasPendingConfirm = await isAnySelectorVisible(
-        page,
-        GEMINI_TOOL_CONFIRM_BUTTON_SELECTORS,
-      );
+      const hasPendingConfirm = await hasPendingToolConfirmDialog(page);
       const snapshot = await readLatestResponseSnapshot(page);
 
       const hasNewResponse =
-        snapshot.count > baseline.count ||
+        snapshot.count > handle.baselineCount ||
         (snapshot.count > 0 &&
           snapshot.latestText.length > 0 &&
-          snapshot.latestText !== baseline.latestText);
+          snapshot.latestText !== handle.baselineText);
 
       if (hasNewResponse && !isGenerating && !hasPendingConfirm && snapshot.latestText.length > 0) {
         if (snapshot.latestText === lastObservedText) {
@@ -148,7 +200,7 @@ export class GeminiWebProvider implements WebProvider {
         if (stablePolls >= DEFAULT_STABLE_POLL_COUNT) {
           return {
             reply: snapshot.latestText,
-            conversationUrl: normalizeConversationUrl(page.url()),
+            conversationUrl: normalizeConversationUrl(page.url()) ?? lastReportedUrl,
             autoConfirmedCount,
           };
         }
@@ -166,10 +218,30 @@ export class GeminiWebProvider implements WebProvider {
         statusCode: 408,
         details: {
           provider: this.id,
+          mode: params.mode,
           timeoutMs: params.timeoutMs,
           autoConfirmedCount,
         },
       },
     );
+  }
+
+  public async sendPromptAndAwaitReply(
+    page: Page,
+    params: SendPromptParams,
+  ): Promise<SendPromptReply> {
+    const mode = params.mode ?? 'chat';
+    const handle = await this.submitPrompt(page, {
+      prompt: params.prompt,
+      mode,
+      model: params.model ?? 'default',
+      isNewSession: params.isNewSession ?? false,
+    });
+    return await this.awaitReply(page, handle, {
+      autoConfirmToolDialog: params.autoConfirmToolDialog,
+      timeoutMs: params.timeoutMs,
+      mode,
+      onProgress: params.onProgress,
+    });
   }
 }

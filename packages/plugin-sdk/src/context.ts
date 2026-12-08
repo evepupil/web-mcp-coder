@@ -4,6 +4,8 @@ import type {
   CreateActivityLogInput,
   DaemonWsEvent,
   ProjectConfig,
+  SubagentExecutionMode,
+  SubagentModelPreference,
   SubagentSession,
   SubagentSessionStatus,
 } from '@wmc/shared';
@@ -15,12 +17,16 @@ export interface PluginSessionFilter {
 }
 
 export interface PluginSessionPatch {
+  mode?: SubagentExecutionMode | undefined;
+  model?: SubagentModelPreference | undefined;
   conversationUrl?: string | null | undefined;
   title?: string | undefined;
   status?: SubagentSessionStatus | undefined;
   turnCount?: number | undefined;
   lastActiveAt?: string | undefined;
   lastError?: string | null | undefined;
+  progressText?: string | null | undefined;
+  lastReply?: string | null | undefined;
 }
 
 /**
