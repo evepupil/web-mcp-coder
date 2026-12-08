@@ -1,5 +1,6 @@
 import type { ServerType } from '@hono/node-server';
 import type { WmcPlugin } from '@wmc/plugin-sdk';
+import { createWebMcpSubagentPlugin } from '@wmc/plugin-webmcp-subagent';
 import {
   DEFAULT_BIND_HOST,
   DEFAULT_INTERNAL_PORT,
@@ -109,8 +110,7 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
       return stopPromise;
     }
     stopPromise = (async () => {
-      await runIgnoringError(() => tunnelManager.stop());
-      await runIgnoringError(() => pluginHost.disposeAll());
+      // 先切断外部与内部网络入口并断开活跃连接，避免停机窗口内请求命中已清空的插件注册表
       if (wsHub !== null) {
         const hubToClose = wsHub;
         wsHub = null;
@@ -126,6 +126,8 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
         publicServer = null;
         await runIgnoringError(() => closeNodeServer(serverToClose));
       }
+      await runIgnoringError(() => tunnelManager.stop());
+      await runIgnoringError(() => pluginHost.disposeAll());
       eventBus.clear();
       await runIgnoringError(() => db.close());
       await runIgnoringError(() => removeDaemonInfo(paths.daemonInfoFile));
@@ -137,7 +139,8 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
     await sessionStore.markStaleRunningAsError();
     activityLogStore.prune(config.logging.retentionDays, config.logging.maxRows);
 
-    for (const plugin of options?.plugins ?? []) {
+    const pluginsToRegister = options?.plugins ?? [createWebMcpSubagentPlugin()];
+    for (const plugin of pluginsToRegister) {
       await pluginHost.registerPlugin(plugin);
     }
 

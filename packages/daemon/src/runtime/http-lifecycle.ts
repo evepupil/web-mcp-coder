@@ -47,15 +47,29 @@ export function listenHonoServer(
 }
 
 /**
- * 优雅关闭 HTTP 服务并立即回收空闲 Keep-Alive 连接，避免停机过程被长连接拖慢。
+ * 优雅关闭 HTTP 服务并主动断开活跃 Keep-Alive 连接，避免停机过程被浏览器长连接挂起进入半死状态。
  */
 export function closeNodeServer(server: ServerType): Promise<void> {
   return new Promise<void>((resolve) => {
-    server.close(() => {
+    let settled = false;
+    const done = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(fallbackTimer);
       resolve();
+    };
+
+    const fallbackTimer = setTimeout(done, 2_000);
+    fallbackTimer.unref?.();
+
+    server.close(() => {
+      done();
     });
     if (server instanceof HttpServer) {
       server.closeIdleConnections();
+      server.closeAllConnections();
     }
   });
 }
