@@ -13,7 +13,6 @@ export {
   probeRunningDaemon,
   type PublicAuthResponse,
   readDaemonInfoFile,
-  readDaemonTokenFile,
   type RemoveProjectResponse,
   resolveCliWmcPaths,
   resolveDaemonBinPath,

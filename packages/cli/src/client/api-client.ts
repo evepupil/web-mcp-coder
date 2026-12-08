@@ -35,24 +35,21 @@ import type {
 } from './types.js';
 
 /**
- * 本地守护进程内部控制面 REST API 客户端，统一附带 X-Wmc-Token 并映射结构化 WmcError。
+ * 本地守护进程内部控制面 REST API 客户端，映射结构化 WmcError。
  */
 export class DaemonApiClient {
   public readonly baseUrl: string;
   public readonly wsUrl: string;
-  public readonly token: string;
 
-  public constructor(connection: Pick<DaemonConnectionInfo, 'baseUrl' | 'wsUrl' | 'token'>) {
+  public constructor(connection: Pick<DaemonConnectionInfo, 'baseUrl' | 'wsUrl'>) {
     this.baseUrl = connection.baseUrl.replace(/\/+$/, '');
     this.wsUrl = connection.wsUrl;
-    this.token = connection.token;
   }
 
   public async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const url = `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'X-Wmc-Token': this.token,
     };
 
     const init: RequestInit = { method, headers };

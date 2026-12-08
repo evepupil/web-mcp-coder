@@ -164,7 +164,6 @@ export async function runLocalMcpStdioBridge(options?: EnsureDaemonOptions): Pro
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
-      'X-Wmc-Token': connection.token,
     };
     if (mcpSessionId !== null) {
       headers['Mcp-Session-Id'] = mcpSessionId;

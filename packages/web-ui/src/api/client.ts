@@ -70,11 +70,9 @@ export class ApiRequestError extends Error {
 
 export class WebUiApiClient {
   private readonly baseUrl: string;
-  private readonly token: string;
 
   public constructor(connection: DaemonConnectionConfig) {
     this.baseUrl = connection.baseUrl.replace(/\/+$/, '');
-    this.token = connection.token;
   }
 
   private async request<T>(
@@ -82,17 +80,12 @@ export class WebUiApiClient {
     options?: {
       readonly method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
       readonly body?: unknown;
-      readonly skipAuth?: boolean;
     },
   ): Promise<T> {
     const method = options?.method ?? 'GET';
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
-
-    if (!options?.skipAuth && this.token.length > 0) {
-      headers['X-Wmc-Token'] = this.token;
-    }
 
     let bodyText: string | undefined;
     if (options?.body !== undefined) {
@@ -146,7 +139,7 @@ export class WebUiApiClient {
   }
 
   public getHealth(): Promise<HealthResponse> {
-    return this.request<HealthResponse>('/api/health', { skipAuth: true });
+    return this.request<HealthResponse>('/api/health');
   }
 
   public getOverview(range: OverviewTimeRange, project?: string): Promise<OverviewStats> {

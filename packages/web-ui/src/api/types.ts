@@ -19,7 +19,6 @@ export type NavPageId =
 export interface DaemonConnectionConfig {
   readonly baseUrl: string;
   readonly wsUrl: string;
-  readonly token: string;
 }
 
 export interface HealthResponse {

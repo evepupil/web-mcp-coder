@@ -12,13 +12,12 @@ import {
   type NavPageId,
   type TunnelInfoResponse,
   WebUiApiClient,
+  getDefaultDaemonConnection,
   resolveDaemonConnection,
   useDaemonWs,
   useTheme,
 } from './api';
 import { AppShell } from './components/layout';
-import { SkeletonBlock } from './components/ui';
-import { ConnectDaemonCard } from './features/connection/ConnectDaemonCard';
 import { LogsPage } from './features/logs/LogsPage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { PluginsPage } from './features/plugins/PluginsPage';
@@ -64,9 +63,9 @@ function parsePortFromUrl(baseUrl: string): number {
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
-  const [resolving, setResolving] = useState(true);
-  const [connection, setConnection] = useState<DaemonConnectionConfig | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [connection, setConnection] = useState<DaemonConnectionConfig>(() =>
+    getDefaultDaemonConnection(),
+  );
 
   const [activePage, setActivePage] = useState<NavPageId>('overview');
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -84,23 +83,18 @@ export function App() {
       if (!active) {
         return;
       }
-      setConnection(resolved);
-      setResolving(false);
+      setConnection((prev) =>
+        prev.baseUrl === resolved.baseUrl && prev.wsUrl === resolved.wsUrl ? prev : resolved,
+      );
     });
     return () => {
       active = false;
     };
   }, []);
 
-  const api = useMemo(
-    () => (connection !== null ? new WebUiApiClient(connection) : null),
-    [connection],
-  );
+  const api = useMemo(() => new WebUiApiClient(connection), [connection]);
 
   const loadShellSummary = useCallback(async () => {
-    if (api === null) {
-      return;
-    }
     try {
       const nextHealth = await api.getHealth();
       setHealth(nextHealth);
@@ -121,24 +115,18 @@ export function App() {
       setOverview24h(nextOverview24h);
       setDaemonConnected(true);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.status === 401) {
-        setAuthError('daemon.token 已失效，请重新填写');
-        setConnection(null);
-      } else if (err instanceof ApiRequestError && err.status === 0) {
+      if (err instanceof ApiRequestError && err.status === 0) {
         setDaemonConnected(false);
       }
     }
   }, [api]);
 
   useEffect(() => {
-    if (api === null) {
-      return;
-    }
     void loadShellSummary();
-  }, [api, loadShellSummary]);
+  }, [loadShellSummary]);
 
   const scheduleOverview24hRefresh = useCallback(() => {
-    if (api === null || overviewThrottleTimerRef.current !== null) {
+    if (overviewThrottleTimerRef.current !== null) {
       return;
     }
     overviewThrottleTimerRef.current = window.setTimeout(() => {
@@ -177,14 +165,12 @@ export function App() {
         case 'tunnel_status':
           setTunnelInfo((prev) => (prev !== null ? { ...prev, status: event.data } : prev));
           setCounters((prev) => ({ ...prev, tunnel: prev.tunnel + 1 }));
-          if (api !== null) {
-            void api
-              .getTunnel()
-              .then((next) => setTunnelInfo(next))
-              .catch(() => {
-                // 忽略静默刷新异常，待下次手动或心跳恢复
-              });
-          }
+          void api
+            .getTunnel()
+            .then((next) => setTunnelInfo(next))
+            .catch(() => {
+              // 忽略静默刷新异常，待下次手动或心跳恢复
+            });
           break;
         case 'projects_updated':
           setProjects(event.data.projects);
@@ -224,9 +210,9 @@ export function App() {
 
   const handleRetryConnect = useCallback(() => {
     void resolveDaemonConnection().then((resolved) => {
-      if (resolved !== null) {
-        setConnection(resolved);
-      }
+      setConnection((prev) =>
+        prev.baseUrl === resolved.baseUrl && prev.wsUrl === resolved.wsUrl ? prev : resolved,
+      );
       void loadShellSummary();
     });
   }, [loadShellSummary]);
@@ -239,32 +225,6 @@ export function App() {
       (bucket) => bucket.successCount + bucket.execCount + bucket.errorOrDeniedCount,
     );
   }, [overview24h]);
-
-  if (resolving) {
-    return (
-      <div className="flex h-full w-full items-center justify-center bg-[var(--bg-canvas)]">
-        <div className="wmc-card flex w-[280px] flex-col gap-3 p-5">
-          <SkeletonBlock className="h-4 w-32" />
-          <SkeletonBlock className="h-8 w-full" />
-        </div>
-      </div>
-    );
-  }
-
-  if (connection === null || api === null) {
-    return (
-      <ConnectDaemonCard
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        initialError={authError}
-        onConnected={(nextConfig) => {
-          setAuthError(null);
-          setConnection(nextConfig);
-          setDaemonConnected(true);
-        }}
-      />
-    );
-  }
 
   const internalPort = health?.internalPort ?? parsePortFromUrl(connection.baseUrl);
 

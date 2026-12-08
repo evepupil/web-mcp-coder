@@ -26,8 +26,7 @@ function isReservedControlPath(pathname: string): boolean {
     pathname.startsWith('/api/') ||
     pathname === '/local-mcp' ||
     pathname.startsWith('/local-mcp/') ||
-    pathname === '/ws' ||
-    pathname === '/ui-config.json'
+    pathname === '/ws'
   );
 }
 

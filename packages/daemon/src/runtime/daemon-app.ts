@@ -22,7 +22,6 @@ import {
   type WmcPaths,
   ensureWmcDirectories,
   openWmcDatabase,
-  readOrCreateDaemonToken,
   removeDaemonInfo,
   resolveWmcPaths,
   writeDaemonInfo,
@@ -37,14 +36,12 @@ export interface DaemonStartOptions {
   readonly internalPort?: number | undefined;
   readonly publicPort?: number | undefined;
   readonly plugins?: readonly WmcPlugin[] | undefined;
-  readonly exposeLocalUiBootstrap?: boolean | undefined;
   readonly webUiDistDir?: string | undefined;
 }
 
 export interface DaemonInstance {
   readonly paths: WmcPaths;
   readonly runtimeInfo: DaemonRuntimeInfo;
-  readonly daemonToken: string;
   readonly configStore: ConfigStore;
   readonly projectService: ProjectService;
   readonly activityLogStore: ActivityLogStore;
@@ -144,8 +141,6 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
       await pluginHost.registerPlugin(plugin);
     }
 
-    const daemonToken = await readOrCreateDaemonToken(paths.daemonTokenFile);
-
     // 1. 启动仅绑定回环地址的公开远端编程端口（唯一允许被 CF Tunnel 转发的端口）
     const remoteToolsBinding = bindRemotePluginTools(pluginHost);
     const publicApp = createPublicServerApp({
@@ -178,7 +173,6 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
     };
 
     const internalApp = createInternalServerApp({
-      daemonToken,
       runtimeInfo: runtimeInfoState,
       paths,
       configStore,
@@ -192,7 +186,6 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
       eventBus,
       onShutdown: stop,
       webUiDistDir: options?.webUiDistDir,
-      exposeTokenToLocalUi: options?.exposeLocalUiBootstrap,
     });
 
     const internalListening = await listenHonoServer(
@@ -204,7 +197,6 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
     runtimeInfoState.internalPort = internalListening.port;
 
     wsHub = new DaemonWsHub({
-      daemonToken,
       eventBus,
     });
     wsHub.attach(internalServer);
@@ -222,7 +214,6 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
     return {
       paths,
       runtimeInfo,
-      daemonToken,
       configStore,
       projectService,
       activityLogStore,

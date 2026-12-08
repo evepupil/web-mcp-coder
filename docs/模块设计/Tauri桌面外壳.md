@@ -153,3 +153,4 @@ packages/desktop/
 ## 7. 改动历史
 
 - `2026-12-07`：初始化 `M4` Tauri v2 原生桌面壳工程配置、守护进程桥接（`daemon_bridge.rs`）、系统托盘常驻（`tray.rs`）、IPC 命令（`commands.rs`）及本模块设计归档文档。
+- `2026-12-08`：同步移除 `daemon_bridge.rs` 中的 `daemon.token` 读取与返回字段，探活 `127.0.0.1` 内部端口后直接返回控制面地址。

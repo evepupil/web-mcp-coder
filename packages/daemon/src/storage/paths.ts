@@ -5,7 +5,6 @@ import {
   APP_DIR_NAME,
   CONFIG_FILE_NAME,
   DAEMON_INFO_FILE_NAME,
-  DAEMON_TOKEN_FILE_NAME,
   ENV_WMC_HOME,
   SQLITE_FILE_NAME,
 } from '@wmc/shared';
@@ -15,7 +14,6 @@ export interface WmcPaths {
   configFile: string;
   sqliteFile: string;
   daemonInfoFile: string;
-  daemonTokenFile: string;
   binDir: string;
   profilesDir: string;
 }
@@ -34,7 +32,6 @@ export function resolveWmcPaths(overrideHomeDir?: string): WmcPaths {
     configFile: join(homeDir, CONFIG_FILE_NAME),
     sqliteFile: join(homeDir, SQLITE_FILE_NAME),
     daemonInfoFile: join(homeDir, DAEMON_INFO_FILE_NAME),
-    daemonTokenFile: join(homeDir, DAEMON_TOKEN_FILE_NAME),
     binDir: join(homeDir, 'bin'),
     profilesDir: join(homeDir, 'profiles'),
   };

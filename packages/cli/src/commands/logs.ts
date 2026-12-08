@@ -127,7 +127,6 @@ function writeEntryLine(entry: ActivityLogEntry, asJson: boolean): void {
 
 async function streamLiveLogs(params: {
   readonly wsUrl: string;
-  readonly token: string;
   readonly filter: ActivityLogFilter;
   readonly asJson: boolean;
   readonly initialEntries: readonly ActivityLogEntry[];
@@ -138,10 +137,7 @@ async function streamLiveLogs(params: {
     writeEntryLine(entry, params.asJson);
   }
 
-  const targetUrl = `${params.wsUrl}?token=${encodeURIComponent(params.token)}`;
-  const ws = new WebSocket(targetUrl, {
-    headers: { 'X-Wmc-Token': params.token },
-  });
+  const ws = new WebSocket(params.wsUrl);
 
   await new Promise<void>((resolveStream, rejectStream) => {
     let opened = false;
@@ -246,7 +242,6 @@ export function registerLogsCommand(program: Command): void {
       if (options.follow === true) {
         await streamLiveLogs({
           wsUrl: connection.wsUrl,
-          token: connection.token,
           filter,
           asJson,
           initialEntries: chronological,

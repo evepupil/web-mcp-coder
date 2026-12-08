@@ -9,7 +9,6 @@ export {
   extractDaemonRuntimeInfo,
   probeRunningDaemon,
   readDaemonInfoFile,
-  readDaemonTokenFile,
   resolveCliWmcPaths,
   resolveDaemonBinPath,
 } from './daemon-launcher.js';

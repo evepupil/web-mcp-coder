@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import {
   APP_DIR_NAME,
   DAEMON_INFO_FILE_NAME,
-  DAEMON_TOKEN_FILE_NAME,
   DEFAULT_BIND_HOST,
   DEFAULT_INTERNAL_PORT,
   type DaemonRuntimeInfo,
@@ -23,13 +22,11 @@ const INTERNAL_WS_PATH = '/ws';
 export interface CliWmcPaths {
   readonly homeDir: string;
   readonly daemonInfoFile: string;
-  readonly daemonTokenFile: string;
 }
 
 export interface DaemonConnectionInfo {
   readonly baseUrl: string;
   readonly wsUrl: string;
-  readonly token: string;
   readonly info: DaemonRuntimeInfo;
 }
 
@@ -88,7 +85,6 @@ export function resolveCliWmcPaths(overrideHomeDir?: string): CliWmcPaths {
   return {
     homeDir,
     daemonInfoFile: join(homeDir, DAEMON_INFO_FILE_NAME),
-    daemonTokenFile: join(homeDir, DAEMON_TOKEN_FILE_NAME),
   };
 }
 
@@ -114,42 +110,17 @@ export async function readDaemonInfoFile(infoFile: string): Promise<DaemonRuntim
   return parsed.success ? parsed.data : null;
 }
 
-export async function readDaemonTokenFile(tokenFile: string): Promise<string | null> {
-  try {
-    const token = (await readFile(tokenFile, 'utf8')).trim();
-    return token.length > 0 ? token : null;
-  } catch (error: unknown) {
-    if (isEnoentError(error)) {
-      return null;
-    }
-    throw error;
-  }
-}
-
-export function buildDaemonConnectionInfo(
-  info: DaemonRuntimeInfo,
-  token: string,
-): DaemonConnectionInfo {
+export function buildDaemonConnectionInfo(info: DaemonRuntimeInfo): DaemonConnectionInfo {
   const baseUrl = `http://${DEFAULT_BIND_HOST}:${info.internalPort}`;
   const wsUrl = `ws://${DEFAULT_BIND_HOST}:${info.internalPort}${INTERNAL_WS_PATH}`;
-  return { baseUrl, wsUrl, token, info };
+  return { baseUrl, wsUrl, info };
 }
 
-export async function checkDaemonHealth(
-  port: number,
-  token?: string,
-): Promise<DaemonRuntimeInfo | null> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  if (token !== undefined && token.length > 0) {
-    headers['X-Wmc-Token'] = token;
-  }
-
+export async function checkDaemonHealth(port: number): Promise<DaemonRuntimeInfo | null> {
   try {
     const response = await fetch(`http://${DEFAULT_BIND_HOST}:${port}/api/health`, {
       method: 'GET',
-      headers,
+      headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
     if (!response.ok) {
@@ -167,21 +138,13 @@ export async function checkDaemonHealth(
  */
 export async function probeRunningDaemon(homeDir?: string): Promise<DaemonConnectionInfo | null> {
   const paths = resolveCliWmcPaths(homeDir);
-  const [fileInfo, token] = await Promise.all([
-    readDaemonInfoFile(paths.daemonInfoFile),
-    readDaemonTokenFile(paths.daemonTokenFile),
-  ]);
-
-  if (token === null) {
-    return null;
-  }
-
+  const fileInfo = await readDaemonInfoFile(paths.daemonInfoFile);
   const targetPort = fileInfo?.internalPort ?? DEFAULT_INTERNAL_PORT;
-  const healthyInfo = await checkDaemonHealth(targetPort, token);
+  const healthyInfo = await checkDaemonHealth(targetPort);
   if (healthyInfo === null) {
     return null;
   }
-  return buildDaemonConnectionInfo(healthyInfo, token);
+  return buildDaemonConnectionInfo(healthyInfo);
 }
 
 /**

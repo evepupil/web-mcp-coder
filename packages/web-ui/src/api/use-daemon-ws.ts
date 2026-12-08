@@ -5,16 +5,6 @@ import type { DaemonConnectionConfig } from './types';
 const INITIAL_RECONNECT_DELAY_MS = 1_000;
 const MAX_RECONNECT_DELAY_MS = 15_000;
 
-function buildAuthenticatedWsUrl(wsUrl: string, token: string): string | null {
-  try {
-    const url = new URL(wsUrl);
-    url.searchParams.set('token', token);
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
 export function useDaemonWs(
   connection: DaemonConnectionConfig | null,
   onEvent: (event: DaemonWsEvent) => void,
@@ -24,19 +14,14 @@ export function useDaemonWs(
   onEventRef.current = onEvent;
 
   const wsUrl = connection?.wsUrl ?? null;
-  const token = connection?.token ?? null;
 
   useEffect(() => {
-    if (wsUrl === null || token === null || token.length === 0) {
+    if (wsUrl === null || wsUrl.length === 0) {
       setConnected(false);
       return;
     }
 
-    const socketUrl = buildAuthenticatedWsUrl(wsUrl, token);
-    if (socketUrl === null) {
-      setConnected(false);
-      return;
-    }
+    const socketUrl = wsUrl;
 
     let disposed = false;
     let socket: WebSocket | null = null;
@@ -128,7 +113,7 @@ export function useDaemonWs(
         socket = null;
       }
     };
-  }, [wsUrl, token]);
+  }, [wsUrl]);
 
   return { connected };
 }

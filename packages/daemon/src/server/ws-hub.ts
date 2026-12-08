@@ -3,16 +3,13 @@ import type { Duplex } from 'node:stream';
 import type { ServerType } from '@hono/node-server';
 import { type DaemonWsEvent, WmcError } from '@wmc/shared';
 import { WebSocket, WebSocketServer } from 'ws';
-import { timingSafeEqualString } from '../auth/index.js';
 import type { DaemonEventBus } from '../storage/index.js';
 import { isAllowedLocalOrigin } from './routes/helpers.js';
 
 const DEFAULT_WS_PATH = '/ws';
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 25_000;
-const BEARER_HEADER_REGEX = /^Bearer\s+(\S+)$/i;
 
 export interface DaemonWsHubOptions {
-  readonly daemonToken: string;
   readonly eventBus: DaemonEventBus;
   readonly path?: string | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
@@ -27,29 +24,6 @@ function readSingleHeader(header: string | string[] | undefined): string | null 
     const first = header[0]?.trim();
     return first !== undefined && first.length > 0 ? first : null;
   }
-  return null;
-}
-
-function extractUpgradeToken(req: IncomingMessage, url: URL): string | null {
-  const queryToken = url.searchParams.get('token')?.trim();
-  if (queryToken !== undefined && queryToken.length > 0) {
-    return queryToken;
-  }
-
-  const headerToken = readSingleHeader(req.headers['x-wmc-token']);
-  if (headerToken !== null) {
-    return headerToken;
-  }
-
-  const authHeader = readSingleHeader(req.headers.authorization);
-  if (authHeader !== null) {
-    const match = BEARER_HEADER_REGEX.exec(authHeader);
-    const bearer = match?.[1];
-    if (bearer !== undefined && bearer.length > 0) {
-      return bearer;
-    }
-  }
-
   return null;
 }
 
@@ -71,10 +45,9 @@ function rejectUpgrade(socket: Duplex, statusLine: string, body: string): void {
 
 /**
  * 内部控制端口 WebSocket 实时事件中心：
- * 在 HTTP Upgrade 握手阶段使用常量时间比对校验本机 daemon.token，并向所有已授权客户端广播 DaemonEventBus 事件与周期心跳。
+ * 仅接受本机回环 / Tauri 来源连接，向所有客户端广播 DaemonEventBus 事件与周期心跳。
  */
 export class DaemonWsHub {
-  private readonly daemonToken: string;
   private readonly eventBus: DaemonEventBus;
   private readonly path: string;
   private readonly heartbeatIntervalMs: number;
@@ -95,7 +68,6 @@ export class DaemonWsHub {
   };
 
   public constructor(options: DaemonWsHubOptions) {
-    this.daemonToken = options.daemonToken;
     this.eventBus = options.eventBus;
     this.path = options.path ?? DEFAULT_WS_PATH;
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
@@ -199,16 +171,6 @@ export class DaemonWsHub {
     const origin = readSingleHeader(req.headers.origin);
     if (origin !== null && !isAllowedLocalOrigin(origin)) {
       rejectUpgrade(socket, '403 Forbidden', 'Origin not allowed');
-      return;
-    }
-
-    const candidateToken = extractUpgradeToken(req, parsedUrl);
-    if (
-      candidateToken === null ||
-      this.daemonToken.length === 0 ||
-      !timingSafeEqualString(candidateToken, this.daemonToken)
-    ) {
-      rejectUpgrade(socket, '401 Unauthorized', 'Unauthorized');
       return;
     }
 

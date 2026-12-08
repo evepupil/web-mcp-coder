@@ -24,7 +24,6 @@ export { computeOverviewStats, resolveOverviewRangeStart } from './overview-stat
 export { ensureWmcDirectories, resolveWmcPaths, type WmcPaths } from './paths.js';
 export {
   readDaemonInfo,
-  readOrCreateDaemonToken,
   removeDaemonInfo,
   writeDaemonInfo,
 } from './runtime-files.js';

@@ -37,16 +37,11 @@ function resolveDefaultWebUiDistDir(): string | undefined {
 
 async function main(): Promise<void> {
   const webUiDistDir = resolveDefaultWebUiDistDir();
-  const exposeLocalUiBootstrap =
-    process.env.WMC_LOCAL_UI_BOOTSTRAP !== undefined
-      ? process.env.WMC_LOCAL_UI_BOOTSTRAP === '1'
-      : webUiDistDir !== undefined;
 
   const options: DaemonStartOptions = {
     internalPort: parseOptionalEnvPort('WMC_INTERNAL_PORT'),
     publicPort: parseOptionalEnvPort('WMC_PUBLIC_PORT'),
     webUiDistDir,
-    exposeLocalUiBootstrap,
     plugins: [createWebMcpSubagentPlugin()],
   };
 

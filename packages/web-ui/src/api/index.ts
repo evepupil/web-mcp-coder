@@ -1,8 +1,8 @@
 export {
+  getDefaultDaemonConnection,
   isTauriRuntime,
   pickNativeDirectory,
   resolveDaemonConnection,
-  saveManualDaemonConnection,
 } from './bootstrap';
 export { ApiRequestError, WebUiApiClient } from './client';
 export type {

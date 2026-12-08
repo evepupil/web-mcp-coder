@@ -9,7 +9,6 @@ export const ENV_WMC_HOME = 'WMC_HOME';
 export const CONFIG_FILE_NAME = 'config.json';
 export const SQLITE_FILE_NAME = 'data.sqlite';
 export const DAEMON_INFO_FILE_NAME = 'daemon.json';
-export const DAEMON_TOKEN_FILE_NAME = 'daemon.token';
 export const CURRENT_CONFIG_SCHEMA_VERSION = 1;
 
 // 命令执行与子代理超时基线（毫秒）

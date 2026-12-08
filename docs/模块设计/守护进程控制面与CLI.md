@@ -233,4 +233,5 @@ packages/cli/
 ## 7. 改动历史
 
 - `2026-12-07`：完成 `M2` 守护进程内部控制面（REST API、WebSocket 实时事件中心、本地主控 MCP、双端口装配入口）与 `@wmc/cli` 全套命令、后台自拉起客户端、Stdio 桥接器及本模块设计归档文档。
-- `2026-12-08`：守护进程入口 `packages/daemon/src/bin.ts` 支持自动探测同仓 `packages/web-ui/dist` 并默认开启回环 `/ui-config.json` 引导；根目录 `package.json` 新增 `pnpm start` 与 `pnpm wmc` 一键启动脚本。
+- `2026-12-08`：守护进程入口 `packages/daemon/src/bin.ts` 支持自动探测同仓 `packages/web-ui/dist`；根目录 `package.json` 新增 `pnpm start` 与 `pnpm wmc` 一键启动脚本。
+- `2026-12-08`：按用户决策移除内部回环管理端口（`127.0.0.1:17880`）的 `daemon.token` 鉴权与 `/ui-config.json` 引导机制，保留本机回环绑定与 localhost/Tauri 来源 CORS 隔离；公网编程端口（`17881`）鉴权不受影响。

@@ -15,7 +15,6 @@ pub const DEFAULT_INTERNAL_PORT: u16 = 17880;
 
 const APP_DIR_NAME: &str = ".web-mcp-coder";
 const DAEMON_INFO_FILE_NAME: &str = "daemon.json";
-const DAEMON_TOKEN_FILE_NAME: &str = "daemon.token";
 const ENV_WMC_HOME: &str = "WMC_HOME";
 const ENV_WMC_DAEMON_BIN: &str = "WMC_DAEMON_BIN";
 const ENV_WMC_NODE_BIN: &str = "WMC_NODE_BIN";
@@ -36,7 +35,6 @@ const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 pub struct DaemonConnectionInfo {
     pub base_url: String,
     pub ws_url: String,
-    pub token: String,
     pub internal_port: u16,
     pub pid: Option<u32>,
 }
@@ -68,17 +66,6 @@ fn read_daemon_runtime(home_dir: &Path) -> Option<DaemonRuntimeFile> {
     serde_json::from_str::<DaemonRuntimeFile>(&raw).ok()
 }
 
-fn read_daemon_token(home_dir: &Path) -> Option<String> {
-    let token_path = home_dir.join(DAEMON_TOKEN_FILE_NAME);
-    let raw = fs::read_to_string(token_path).ok()?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
-}
-
 fn probe_tcp_port(port: u16) -> bool {
     if port == 0 {
         return false;
@@ -88,7 +75,6 @@ fn probe_tcp_port(port: u16) -> bool {
 }
 
 fn try_probe_running_daemon(home_dir: &Path) -> Option<DaemonConnectionInfo> {
-    let token = read_daemon_token(home_dir)?;
     let runtime = read_daemon_runtime(home_dir);
     let port = runtime
         .as_ref()
@@ -104,7 +90,6 @@ fn try_probe_running_daemon(home_dir: &Path) -> Option<DaemonConnectionInfo> {
     Some(DaemonConnectionInfo {
         base_url: format!("http://{DEFAULT_BIND_HOST}:{port}"),
         ws_url: format!("ws://{DEFAULT_BIND_HOST}:{port}/ws"),
-        token,
         internal_port: port,
         pid,
     })

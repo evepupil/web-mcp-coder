@@ -14,10 +14,6 @@ export default defineConfig({
         target: DAEMON_TARGET,
         changeOrigin: true,
       },
-      '/ui-config.json': {
-        target: DAEMON_TARGET,
-        changeOrigin: true,
-      },
       '/ws': {
         target: DAEMON_TARGET,
         changeOrigin: true,

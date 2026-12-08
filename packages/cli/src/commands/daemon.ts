@@ -17,11 +17,11 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-async function waitForDaemonExit(port: number, token: string): Promise<boolean> {
+async function waitForDaemonExit(port: number): Promise<boolean> {
   const deadline = Date.now() + STOP_WAIT_TIMEOUT_MS;
   while (Date.now() < deadline) {
     await sleep(STOP_WAIT_INTERVAL_MS);
-    const alive = await checkDaemonHealth(port, token);
+    const alive = await checkDaemonHealth(port);
     if (alive === null) {
       return true;
     }
@@ -107,7 +107,7 @@ export function registerDaemonCommand(program: Command): void {
 
       const client = new DaemonApiClient(running);
       await client.shutdownDaemon();
-      const exited = await waitForDaemonExit(running.info.internalPort, running.token);
+      const exited = await waitForDaemonExit(running.info.internalPort);
 
       const payload = {
         stopped: exited,
