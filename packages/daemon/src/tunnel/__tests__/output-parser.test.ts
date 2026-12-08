@@ -107,6 +107,16 @@ describe('tunnel output-parser', () => {
       ).toBe(
         'failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp: no such host',
       );
+
+      expect(
+        extractTunnelError(
+          '2026-12-08T06:24:30Z ERR Error unmarshaling QuickTunnel response: error code: 1015 status_code="429 Too Many Requests"',
+        ),
+      ).toContain('429 Too Many Requests');
+
+      expect(extractTunnelError('failed to parse quick Tunnel ID: invalid UUID length: 0')).toBe(
+        'failed to parse quick Tunnel ID: invalid UUID length: 0',
+      );
     });
 
     it('支持解析 JSON 格式的 fatal 或致命错误日志', () => {

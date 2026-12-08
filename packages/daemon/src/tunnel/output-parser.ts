@@ -19,7 +19,9 @@ const FATAL_ERROR_PATTERNS: readonly RegExp[] = [
   /\bfailed\s+to\s+run\s+(?:the\s+)?tunnel\b/i,
   /\bfailed\s+to\s+start\s+(?:the\s+)?tunnel\b/i,
   /\bfailed\s+to\s+serve\s+tunnel\b/i,
-  /\bfailed\s+to\s+(?:create|request)\s+(?:new\s+)?quick\s+tunnel\b/i,
+  /\bfailed\s+to\s+(?:create|request|parse|unmarshal)\s+(?:new\s+)?quick\s+tunnel\b/i,
+  /\b429\s+too\s+many\s+requests\b/i,
+  /\berror\s+code:\s*1015\b/i,
 ];
 
 function stripAnsi(input: string): string {

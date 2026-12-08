@@ -170,3 +170,4 @@ packages/daemon/src/
 ## 7. 改动历史
 
 - `2026-12-07`：完成 `M1` Cloudflare Tunnel 托管器（`binary-locator`、`output-parser`、`process-spawner`、`endpoints`、`tunnel-manager`）、日志解析核心单测、物理隔离公开端口 `public-server.ts` 及本模块设计归档文档。
+- `2026-12-08`：Quick Tunnel 改为先记录公网 URL、待 `Registered tunnel connection` 就绪后再切换 `running` 以消除边缘传播 1033 竞态；补充识别 Cloudflare `429 / 1015` 临时域名限流与 `failed to parse/unmarshal quick Tunnel` 错误并停止高频重试。

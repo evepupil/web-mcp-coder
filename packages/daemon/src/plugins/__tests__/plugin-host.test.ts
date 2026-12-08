@@ -501,6 +501,7 @@ describe('PluginHost', () => {
 
     await tunnelManager.start('quick');
     fakeTunnel.emitStderr('https://plugin-demo.trycloudflare.com');
+    fakeTunnel.emitStderr('2026-12-08T06:20:00Z INF Registered tunnel connection connIndex=0');
     const runningEndpoint = await ctx.getPublicMcpEndpoint();
     expect(runningEndpoint).toEqual({
       publicUrl: 'https://plugin-demo.trycloudflare.com',

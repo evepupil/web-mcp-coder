@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createWebMcpSubagentPlugin } from '@wmc/plugin-webmcp-subagent';
 import { DEFAULT_BIND_HOST } from '@wmc/shared';
 import { type DaemonStartOptions, startDaemon } from './runtime/index.js';
@@ -18,12 +21,32 @@ function parseOptionalEnvPort(envName: string): number | undefined {
   return parsed;
 }
 
+function resolveDefaultWebUiDistDir(): string | undefined {
+  const explicit = process.env.WMC_WEB_UI_DIST_DIR?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    return explicit;
+  }
+  // 自动探测同仓打包好的 packages/web-ui/dist，启动守护进程即可直接打开工作台界面
+  const currentDir = dirname(fileURLToPath(import.meta.url));
+  const candidate = resolve(currentDir, '..', '..', 'web-ui', 'dist');
+  if (existsSync(resolve(candidate, 'index.html'))) {
+    return candidate;
+  }
+  return undefined;
+}
+
 async function main(): Promise<void> {
+  const webUiDistDir = resolveDefaultWebUiDistDir();
+  const exposeLocalUiBootstrap =
+    process.env.WMC_LOCAL_UI_BOOTSTRAP !== undefined
+      ? process.env.WMC_LOCAL_UI_BOOTSTRAP === '1'
+      : webUiDistDir !== undefined;
+
   const options: DaemonStartOptions = {
     internalPort: parseOptionalEnvPort('WMC_INTERNAL_PORT'),
     publicPort: parseOptionalEnvPort('WMC_PUBLIC_PORT'),
-    webUiDistDir: process.env.WMC_WEB_UI_DIST_DIR?.trim() || undefined,
-    exposeLocalUiBootstrap: process.env.WMC_LOCAL_UI_BOOTSTRAP === '1',
+    webUiDistDir,
+    exposeLocalUiBootstrap,
     plugins: [createWebMcpSubagentPlugin()],
   };
 

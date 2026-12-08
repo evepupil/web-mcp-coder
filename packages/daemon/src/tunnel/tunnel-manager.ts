@@ -256,7 +256,8 @@ export class TunnelManager {
     if (mode === 'quick') {
       const quickUrl = extractQuickTunnelUrl(line);
       if (quickUrl !== null) {
-        this.markRunning(quickUrl);
+        // 先记录分配到的公网地址，待边缘节点完成连接注册后再切换为 running，避免 1033 竞态
+        this.updateStatus({ publicUrl: quickUrl });
         return;
       }
       if (detectTunnelConnectionReady(line) && this.status.publicUrl !== null) {
@@ -297,6 +298,15 @@ export class TunnelManager {
   ): void {
     this.activeProcess = null;
     const reason = this.status.lastError ?? formatUnexpectedExitReason(code, signal);
+
+    // 遇到 429 限流或鉴权/Token 致命错误时停止高频重试，避免加剧 Cloudflare 1015 封禁
+    if (/429|1015|invalid.*token|unauthorized/i.test(reason)) {
+      const friendlyReason = /429|1015/i.test(reason)
+        ? 'trycloudflare.com 临时隧道触发 Cloudflare 限流 (429/1015)，请稍后重试或切换为固定域名 (Token) 模式'
+        : reason;
+      this.transitionToError(mode, friendlyReason);
+      return;
+    }
 
     const delayMs = this.reconnect.schedule(() => {
       void this.executeReconnect(generation, mode);

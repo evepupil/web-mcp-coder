@@ -8,6 +8,8 @@
     "pnpm": ">=9.0.0"
   },
   "scripts": {
+    "start": "node packages/daemon/dist/bin.js",
+    "wmc": "node packages/cli/dist/bin.js",
     "build": "pnpm -r --workspace-concurrency=2 --if-present build",
     "typecheck": "pnpm -r --workspace-concurrency=2 --if-present typecheck",
     "lint": "biome check .",
