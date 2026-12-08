@@ -86,6 +86,41 @@ export async function waitForExistingConversationHistory(
   return false;
 }
 
+/**
+ * 刷新具体对话页后短暂等待动态组件（如异步拉取的权限确认卡片或最新回复块）水合稳定，
+ * 防止刚出现首条历史节点就提前扫描导致漏掉待确认按钮或最新回复。
+ */
+export async function waitForConversationHydrationSettle(
+  page: Page,
+  timeoutMs = 2_500,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastSignature = '';
+  let stableRounds = 0;
+
+  while (Date.now() < deadline) {
+    const [queryCount, snapshot, hasConfirm] = await Promise.all([
+      countUserQueries(page),
+      readLatestResponseSnapshot(page),
+      hasPendingToolConfirmDialog(page),
+    ]);
+    const signature = `${queryCount}:${snapshot.count}:${snapshot.latestText.length}:${hasConfirm ? '1' : '0'}`;
+    if (hasConfirm) {
+      return;
+    }
+    if (signature === lastSignature) {
+      stableRounds += 1;
+      if (stableRounds >= 2) {
+        return;
+      }
+    } else {
+      lastSignature = signature;
+      stableRounds = 0;
+    }
+    await page.waitForTimeout(350);
+  }
+}
+
 export async function findFirstVisibleLocator(
   page: Page,
   selectors: readonly string[],

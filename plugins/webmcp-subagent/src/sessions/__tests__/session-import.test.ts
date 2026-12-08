@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ManagedBrowserPool } from '../../browser/index.js';
 import {
   type ConversationInspectionSnapshot,
+  GeminiWebProvider,
   type WebProvider,
   cleanGeminiPageTitle,
   extractGeminiConversationId,
@@ -405,6 +406,44 @@ describe('attachExistingSession & inspectSubagentSession', () => {
     expect(result.title).toBe('重构隧道模块并跑测试');
     expect(harness.sessionMap.size).toBe(0);
     expect(harness.withTemporaryPage).toHaveBeenCalledTimes(1);
+    expect(harness.openConversationSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      'https://gemini.google.com/app/976752fdcf02a9c1',
+      { forceReload: true },
+    );
+  });
+
+  it('复用同对话标签页时，仅在 forceReload=true（检视场景）强制刷新页面以拉取最新待确认弹窗', async () => {
+    const provider = new GeminiWebProvider();
+    const targetUrl = 'https://gemini.google.com/app/976752fdcf02a9c1';
+    const gotoSpy = vi.fn(async () => null);
+    const reloadSpy = vi.fn(async () => null);
+
+    const mockPage = {
+      url: () => targetUrl,
+      goto: gotoSpy,
+      reload: reloadSpy,
+      waitForTimeout: vi.fn(async () => undefined),
+      evaluate: vi.fn(async () => 1),
+      locator: () => ({
+        first: () => ({
+          isVisible: async () => true,
+        }),
+        count: async () => 1,
+        nth: () => ({
+          innerText: async () => 'ok',
+          textContent: async () => 'ok',
+        }),
+      }),
+    } as unknown as Page;
+
+    await provider.openConversation(mockPage, targetUrl);
+    expect(gotoSpy).not.toHaveBeenCalled();
+    expect(reloadSpy).not.toHaveBeenCalled();
+
+    await provider.openConversation(mockPage, targetUrl, { forceReload: true });
+    expect(gotoSpy).not.toHaveBeenCalled();
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
   });
 
   it('会话正在本机队列执行任务时返回缓存进度而不抢占浏览器标签页', async () => {

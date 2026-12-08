@@ -210,7 +210,8 @@ export async function inspectSubagentSession(
 
   try {
     const inspectTask = async (page: Parameters<WebProvider['openConversation']>[0]) => {
-      await provider.openConversation(page, targetUrl);
+      // 检视前强制刷新对话页，防止复用旧标签页时未渲染最新待确认弹窗或云端回复
+      await provider.openConversation(page, targetUrl, { forceReload: true });
       return await provider.inspectConversation(page, { maxMessages, autoConfirm });
     };
 

@@ -15,6 +15,7 @@ import type {
   AwaitReplyParams,
   ConversationInspectionSnapshot,
   InspectConversationOptions,
+  OpenConversationOptions,
   SendPromptParams,
   SendPromptReply,
   SubmitPromptParams,
@@ -31,6 +32,7 @@ import {
   isSpecificConversationUrl,
   normalizeConversationUrl,
   readLatestResponseSnapshot,
+  waitForConversationHydrationSettle,
   waitForConversationUrl,
   waitForEditorOrLogin,
   waitForExistingConversationHistory,
@@ -55,6 +57,8 @@ import {
 } from './selectors.js';
 
 const CONVERSATION_URL_CAPTURE_TIMEOUT_MS = 4_000;
+const INSPECT_HYDRATION_SETTLE_TIMEOUT_MS = 2_500;
+const POST_CONFIRM_SETTLE_WAIT_MS = 500;
 
 /**
  * Gemini 网页版（gemini.google.com）子代理 Provider 实现，支持「对话（chat）」与「任务（task / Work 沙箱）」双模式。
@@ -80,7 +84,11 @@ export class GeminiWebProvider implements WebProvider {
     return status === 'ready';
   }
 
-  public async openConversation(page: Page, conversationUrl: string | null): Promise<void> {
+  public async openConversation(
+    page: Page,
+    conversationUrl: string | null,
+    options?: OpenConversationOptions,
+  ): Promise<void> {
     const targetUrl =
       conversationUrl !== null && conversationUrl.trim().length > 0
         ? conversationUrl.trim()
@@ -90,12 +98,23 @@ export class GeminiWebProvider implements WebProvider {
     const targetId = extractGeminiConversationId(targetUrl);
     const sameSpecificConversation =
       currentId !== null && targetId !== null && currentId === targetId;
-    const didNavigate = !sameSpecificConversation && page.url() !== targetUrl;
-    if (didNavigate) {
+    const isSamePage = sameSpecificConversation || page.url() === targetUrl;
+    const forceReload = options?.forceReload === true;
+
+    let didLoadPage = false;
+    if (!isSamePage) {
       await page.goto(targetUrl, {
         waitUntil: 'domcontentloaded',
         timeout: DEFAULT_NAVIGATION_TIMEOUT_MS,
       });
+      didLoadPage = true;
+    } else if (forceReload) {
+      // 复用已有标签页做状态检视时强制刷新，确保远端最新回复与待确认卡片重新渲染出来
+      await page.reload({
+        waitUntil: 'domcontentloaded',
+        timeout: DEFAULT_NAVIGATION_TIMEOUT_MS,
+      });
+      didLoadPage = true;
     }
 
     const status = await waitForEditorOrLogin(page, DEFAULT_EDITOR_READY_TIMEOUT_MS);
@@ -114,8 +133,11 @@ export class GeminiWebProvider implements WebProvider {
       );
     }
 
-    if (didNavigate && isSpecificConversationUrl(targetUrl)) {
+    if (didLoadPage && isSpecificConversationUrl(targetUrl)) {
       await waitForExistingConversationHistory(page, DEFAULT_HISTORY_LOAD_TIMEOUT_MS);
+      if (forceReload) {
+        await waitForConversationHydrationSettle(page, INSPECT_HYDRATION_SETTLE_TIMEOUT_MS);
+      }
     }
   }
 
@@ -138,6 +160,9 @@ export class GeminiWebProvider implements WebProvider {
     let autoConfirmedCount = 0;
     if (options?.autoConfirm === true) {
       autoConfirmedCount = await clickPendingToolConfirmButtons(page);
+      if (autoConfirmedCount > 0) {
+        await page.waitForTimeout(POST_CONFIRM_SETTLE_WAIT_MS);
+      }
     }
 
     const [isStopVisible, isBusyVisible, hasPendingConfirm, progressText, pageHistory] =

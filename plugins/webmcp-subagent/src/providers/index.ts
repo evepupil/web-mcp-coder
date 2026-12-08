@@ -35,6 +35,7 @@ export {
   type AwaitReplyParams,
   type ConversationInspectionSnapshot,
   type InspectConversationOptions,
+  type OpenConversationOptions,
   type PromptProgressUpdate,
   ProviderRegistry,
   type SendPromptParams,

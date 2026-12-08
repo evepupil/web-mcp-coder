@@ -53,6 +53,10 @@ export interface InspectConversationOptions {
   readonly autoConfirm?: boolean | undefined;
 }
 
+export interface OpenConversationOptions {
+  readonly forceReload?: boolean | undefined;
+}
+
 export interface ConversationInspectionSnapshot {
   readonly conversationUrl: string;
   readonly title: string | null;
@@ -77,7 +81,11 @@ export interface WebProvider {
   readonly baseUrl: string;
   resolveConversationUrl(input: string): string;
   checkLoggedIn(page: Page): Promise<boolean>;
-  openConversation(page: Page, conversationUrl: string | null): Promise<void>;
+  openConversation(
+    page: Page,
+    conversationUrl: string | null,
+    options?: OpenConversationOptions,
+  ): Promise<void>;
   inspectConversation(
     page: Page,
     options?: InspectConversationOptions,
