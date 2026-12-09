@@ -6,7 +6,7 @@
 > 对应架构分层：[架构设计 · 第 5 层 交互表现层](../架构设计.md#25-第-5-层交互表现层presentation-layerdesktop--cli)  
 > 关联前端设计：[前端设计.md](../前端设计.md)  
 > 当前状态：已完成  
-> 最近更新时间：2026-12-08
+> 最近更新时间：2026-12-09
 
 ---
 
@@ -123,7 +123,7 @@ packages/desktop/
 - **守护进程桥接（`daemon_bridge.rs`）**：已完成 `WMC_HOME` 解析、`daemon.json` 读取、`127.0.0.1:<port>` 600ms TCP 探活、资源目录内嵌守护进程与工作区入口脚本定位、多路径 Node.js 探测、Windows 无窗口脱离进程拉起与 5 秒轮询就绪；同时在后台内部控制面放行 Windows Tauri 默认来源 `http://tauri.localhost`。
 - **系统托盘与窗口行为（`tray.rs`）**：已完成三项中文菜单、左键单击唤起聚焦主窗口、关闭请求拦截隐藏至托盘及兜底图标生成。
 - **IPC 命令与装配（`commands.rs`、`lib.rs`、`main.rs`）**：已完成 `get_daemon_connection`（注入 `resource_dir`）与 `pick_directory` 两个异步命令注册及无 `unwrap`/`expect` 启动错误处理。
-- **GitHub Actions CI/CD 流水线**：已在 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 配置提交门禁（Node/TS 门禁 + 三端 `cargo clippy`）与跨平台桌面安装包自动构建发布（Windows NSIS/MSI、macOS arm64/x64 DMG、Linux deb/AppImage）。
+- **GitHub Actions CI/CD 流水线**：已在 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 配置提交门禁（Node/TS 门禁、三端 `cargo clippy` 与官网门户构建检查）与跨平台桌面安装包自动构建发布（按平台显式指定 Windows NSIS/MSI、macOS arm64/x64 DMG、Linux deb/AppImage，并统一归档产物与生成 `SHA256SUMS.txt` 发布至 GitHub Release）。
 
 ---
 
@@ -159,3 +159,4 @@ packages/desktop/
 - `2026-12-07`：初始化 `M4` Tauri v2 原生桌面壳工程配置、守护进程桥接（`daemon_bridge.rs`）、系统托盘常驻（`tray.rs`）、IPC 命令（`commands.rs`）及本模块设计归档文档。
 - `2026-12-07`：补齐多平台桌面图标资产、内嵌守护进程打包装备脚本（`stage-desktop-daemon.mjs`）、`resource_dir` 与常见 Node 路径兜底探测、`http://tauri.localhost` 来源放行，完成 Windows 本地可执行文件与 MSI/NSIS 安装包验证，并配置 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 自动打包流水线。
 - `2026-12-08`：同步移除 `daemon_bridge.rs` 中的 `daemon.token` 读取与返回字段，探活 `127.0.0.1` 内部端口后直接返回控制面地址。
+- `2026-12-09`：加固 `.github/workflows/release.yml` 与 `.github/workflows/ci.yml`，按平台显式限定 `--bundles`（避开 Linux 未装 `rpmbuild` 风险并补全 `xdg-utils`）、规范化发布文件名并生成 `SHA256SUMS.txt`、补充 `web` 官网构建门禁。

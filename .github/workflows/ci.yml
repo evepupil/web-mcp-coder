@@ -90,3 +90,27 @@ jobs:
 
       - name: Run cargo clippy
         run: pnpm --filter @wmc/desktop tauri:clippy
+
+  web-portal:
+    name: Portal Site Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install portal dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck and build portal
+        working-directory: web
+        run: |
+          npm run typecheck
+          npm run build
