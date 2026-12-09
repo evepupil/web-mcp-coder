@@ -115,6 +115,7 @@ function createInMemoryRuntimeContext(projects: readonly ProjectConfig[]) {
           ...current,
           ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
           ...(patch.model !== undefined ? { model: patch.model } : {}),
+          ...(patch.pure !== undefined ? { pure: patch.pure } : {}),
           ...(patch.conversationUrl !== undefined
             ? { conversationUrl: patch.conversationUrl }
             : {}),

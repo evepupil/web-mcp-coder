@@ -41,6 +41,7 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
   readonly provider: WebProvider;
   readonly mode: SubagentExecutionMode;
   readonly model: SubagentModelPreference;
+  readonly pure: boolean;
 }> {
   const { ctx, input, config } = params;
 
@@ -71,17 +72,20 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
       );
     }
     const model: SubagentModelPreference = input.model ?? existing.model;
+    const pure = input.pure ?? existing.pure;
     return {
       session: existing,
       provider: params.resolveProvider(existing.provider),
       mode: existing.mode,
       model,
+      pure,
     };
   }
 
   const provider = params.resolveProvider(input.provider ?? config.defaultProvider);
   const mode: SubagentExecutionMode = input.mode ?? config.defaultMode;
   const model: SubagentModelPreference = input.model ?? config.defaultModel;
+  const pure = input.pure ?? false;
   const nowIso = new Date().toISOString();
   const sessionId = `sess_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
@@ -91,6 +95,7 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
     projectAlias: input.project,
     mode,
     model,
+    pure,
     conversationUrl: null,
     title: buildSessionTitle(input.prompt),
     status: 'idle',
@@ -103,7 +108,7 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
   });
   await params.onSessionsChanged();
 
-  return { session: created, provider, mode, model };
+  return { session: created, provider, mode, model, pure };
 }
 
 export interface ExecuteSubagentTurnParams {
@@ -116,6 +121,7 @@ export interface ExecuteSubagentTurnParams {
   readonly userPrompt: string;
   readonly mode: SubagentExecutionMode;
   readonly model: SubagentModelPreference;
+  readonly pure: boolean;
   readonly windowMode: SubagentWindowMode;
   readonly browser: DetectedBrowser;
   readonly config: SubagentConfig;
@@ -131,7 +137,7 @@ export interface ExecuteSubagentTurnParams {
 export async function executeSubagentTurn(
   params: ExecuteSubagentTurnParams,
 ): Promise<SubagentRunResult> {
-  const { ctx, browserPool, sessionId, provider, project, mode, model, windowMode, config } =
+  const { ctx, browserPool, sessionId, provider, project, mode, model, pure, windowMode, config } =
     params;
 
   const latestSession = await ctx.sessions.get(sessionId);
@@ -146,6 +152,7 @@ export async function executeSubagentTurn(
   await ctx.sessions.update(sessionId, {
     mode,
     model,
+    pure,
     status: 'running',
     lastActiveAt: taskStartIso,
     lastError: null,
@@ -161,6 +168,7 @@ export async function executeSubagentTurn(
     isNewSession,
     publicMcpUrl: publicEndpoint.mcpUrl,
     mode,
+    pure,
   });
   const timeoutMs = mode === 'task' ? config.workTaskTimeoutMs : config.taskTimeoutMs;
 
@@ -170,6 +178,7 @@ export async function executeSubagentTurn(
     sessionId,
     mode,
     model,
+    pure,
     windowMode,
     isNewSession,
   });
@@ -301,6 +310,7 @@ export async function executeSubagentTurn(
       project: project.alias,
       mode,
       model,
+      pure,
       status: 'idle',
       async: false,
       reply: replyResult.reply,

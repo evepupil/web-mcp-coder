@@ -167,6 +167,11 @@ export function SubagentSessionsTable({
                         >
                           {session.mode === 'task' ? '任务' : '对话'}
                         </span>
+                        {session.pure ? (
+                          <span className="rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] leading-[12px] font-medium text-[var(--text-secondary)]">
+                            纯净
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     <td className="max-w-[120px] truncate px-2.5 py-2 font-mono font-medium text-[var(--text-primary)]">

@@ -214,6 +214,10 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
         if (model !== undefined) {
           normalized.model = model;
         }
+        const pure = readOptionalBoolean(payload, 'pure');
+        if (pure !== undefined) {
+          normalized.pure = pure;
+        }
         const asyncMode = readOptionalBoolean(payload, 'async');
         if (asyncMode !== undefined) {
           normalized.async = asyncMode;
@@ -265,6 +269,10 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
         const model = readOptionalString(payload, 'model');
         if (model !== undefined) {
           normalized.model = model;
+        }
+        const pure = readOptionalBoolean(payload, 'pure');
+        if (pure !== undefined) {
+          normalized.pure = pure;
         }
         const title = readOptionalString(payload, 'title');
         if (title !== undefined) {

@@ -19,6 +19,7 @@ export interface PluginSessionFilter {
 export interface PluginSessionPatch {
   mode?: SubagentExecutionMode | undefined;
   model?: SubagentModelPreference | undefined;
+  pure?: boolean | undefined;
   conversationUrl?: string | null | undefined;
   title?: string | undefined;
   status?: SubagentSessionStatus | undefined;

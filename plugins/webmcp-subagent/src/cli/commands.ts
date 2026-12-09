@@ -70,6 +70,10 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
             description: '可选模型档位（default / auto / hydrogen / neon / carbon）',
           },
           {
+            flags: '--pure',
+            description: '纯净模式：原样发送指令正文，不注入远程编程 MCP 与项目约束头',
+          },
+          {
             flags: '--async',
             description: '提交后立即返回 sessionId，配合 poll 查询进度与结果',
           },
@@ -106,6 +110,10 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
           {
             flags: '-m, --mode <mode>',
             description: '执行模式（chat / task）',
+          },
+          {
+            flags: '--pure',
+            description: '纯净模式：标记后续续聊也不注入 MCP 与项目包装头',
           },
           {
             flags: '--title <title>',

@@ -45,6 +45,7 @@ interface SubagentRunOptions {
   readonly session?: string | undefined;
   readonly mode?: string | undefined;
   readonly model?: string | undefined;
+  readonly pure?: boolean | undefined;
   readonly async?: boolean | undefined;
   readonly sync?: boolean | undefined;
   readonly headed?: boolean | undefined;
@@ -64,6 +65,7 @@ interface SubagentAttachOptions {
   readonly provider?: string | undefined;
   readonly mode?: string | undefined;
   readonly model?: string | undefined;
+  readonly pure?: boolean | undefined;
   readonly title?: string | undefined;
   readonly sync?: boolean | undefined;
   readonly maxMessages?: string | undefined;
@@ -158,6 +160,8 @@ export function registerSubagentCommand(program: Command): void {
     .option('-s, --session <id>', '复用已有子代理会话 ID')
     .option('-m, --mode <mode>', '执行模式（chat 对话 / task 云端沙箱任务）')
     .option('--model <model>', '网页模型档位（default / auto / hydrogen / neon / carbon）')
+    .option('--pure', '纯净模式：原样发送任务正文，不注入远程编程 MCP 与项目约束指令头')
+    .option('--no-pure', '关闭纯净模式，恢复注入远程编程 MCP 约束指令头')
     .option('--async', '提交后立即返回 sessionId，配合 wmc subagent poll 查询结果')
     .option('--sync', '强制同步等待任务执行完成后返回')
     .option('--headed', '本次任务以有头浏览器窗口运行')
@@ -189,6 +193,10 @@ export function registerSubagentCommand(program: Command): void {
       if (model !== undefined) {
         payload.model = model;
       }
+      const explicitPure = readExplicitBooleanOption(command, 'pure');
+      if (explicitPure !== undefined) {
+        payload.pure = explicitPure;
+      }
       if (options.async === true) {
         payload.async = true;
       } else if (options.sync === true) {
@@ -212,6 +220,7 @@ export function registerSubagentCommand(program: Command): void {
     .option('-p, --provider <id>', '目标网页 Provider（默认 gemini-web）', DEFAULT_PROVIDER)
     .option('-m, --mode <mode>', '执行模式（chat 对话 / task 云端沙箱任务）')
     .option('--model <model>', '网页模型档位（default / auto / hydrogen / neon / carbon）')
+    .option('--pure', '纯净模式：标记后续续聊也不注入远程编程 MCP 与项目包装指令头')
     .option('--title <title>', '自定义会话标题（留空时自动从网页提取）')
     .option('--no-sync', '仅登记到本地列表，不立即打开网页同步历史')
     .option('--max-messages <n>', '同步返回的历史问答条数上限（1-100，默认 20）')
@@ -242,6 +251,9 @@ export function registerSubagentCommand(program: Command): void {
       }
       if (model !== undefined) {
         payload.model = model;
+      }
+      if (options.pure === true) {
+        payload.pure = true;
       }
       if (options.title !== undefined && options.title.trim().length > 0) {
         payload.title = options.title.trim();

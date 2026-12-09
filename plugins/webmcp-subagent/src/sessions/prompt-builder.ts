@@ -11,6 +11,7 @@ export interface BuildSubagentPromptParams {
   readonly isNewSession: boolean;
   readonly publicMcpUrl: string | null;
   readonly mode?: SubagentExecutionMode | undefined;
+  readonly pure?: boolean | undefined;
 }
 
 const ORDERED_SCOPES: readonly PermissionScope[] = ['read', 'write', 'deleteMove', 'exec'];
@@ -42,11 +43,15 @@ function splitPermissions(permissions: ProjectPermissions): {
 
 /**
  * 构造发送给网页 AI 子代理的完整提示词：
- * - 新会话自动注入目标项目约束、已开放权限档位与改动汇总要求；
+ * - 纯净模式（pure=true）直接原样透传正文，不注入任何远程编程 MCP 或本地项目权限指令头；
+ * - 标准模式新会话自动注入目标项目约束、已开放权限档位与改动汇总要求；
  * - 复用会话仅附加轻量项目提醒，避免每轮重复消耗上下文。
  */
 export function buildSubagentPrompt(params: BuildSubagentPromptParams): string {
   const trimmedPrompt = params.userPrompt.trim();
+  if (params.pure === true) {
+    return trimmedPrompt;
+  }
   const { project, isNewSession, publicMcpUrl } = params;
 
   if (!isNewSession) {

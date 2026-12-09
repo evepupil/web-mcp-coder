@@ -256,6 +256,34 @@ describe('buildSubagentPrompt & helpers', () => {
     expect(prompt).not.toContain('编程 MCP 地址');
   });
 
+  it('纯净模式（pure=true）无论新会话还是续接均原样透传正文，不注入任何 MCP 或项目约束头', () => {
+    const project = createSampleProject();
+    const rawTask = '直接在云端沙箱 /tmp/hw40_v200_track 运行竞赛基准并同步到 Google Drive';
+
+    const newTurnPrompt = buildSubagentPrompt({
+      project,
+      userPrompt: `  ${rawTask}  `,
+      isNewSession: true,
+      publicMcpUrl: 'https://demo.trycloudflare.com/mcp',
+      mode: 'task',
+      pure: true,
+    });
+    expect(newTurnPrompt).toBe(rawTask);
+    expect(newTurnPrompt).not.toContain('MCP');
+    expect(newTurnPrompt).not.toContain('[Web MCP Coder');
+
+    const followUpPrompt = buildSubagentPrompt({
+      project,
+      userPrompt: '继续推进第二阶段优化',
+      isNewSession: false,
+      publicMcpUrl: null,
+      mode: 'task',
+      pure: true,
+    });
+    expect(followUpPrompt).toBe('继续推进第二阶段优化');
+    expect(followUpPrompt).not.toContain('[会话续接');
+  });
+
   it('buildSessionTitle 提取首条非空行并按上限截断', () => {
     expect(buildSessionTitle('\n  \n修复 OAuth 刷新轮换逻辑\n第二行详情')).toBe(
       '修复 OAuth 刷新轮换逻辑',

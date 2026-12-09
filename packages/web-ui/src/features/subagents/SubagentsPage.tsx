@@ -285,6 +285,7 @@ export function SubagentsPage({ api, projects, refreshSignal }: SubagentsPagePro
           conversation: values.conversation,
           provider: config.defaultProvider,
           mode: values.mode,
+          pure: values.pure,
           sync: values.sync,
         };
         if (values.title.length > 0) {

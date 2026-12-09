@@ -29,6 +29,12 @@ const SUBAGENT_RUN_SHAPE = {
   model: SubagentModelPreferenceSchema.optional().describe(
     '网页端可选模型档位（default / auto / hydrogen / neon / carbon），默认沿用页面当前选择',
   ),
+  pure: z
+    .boolean()
+    .optional()
+    .describe(
+      '纯净模式（默认 false）：设为 true 时原样发送 prompt 正文，不注入任何远程编程 MCP 或本机项目权限约束指令头，适合纯云端沙箱/Google Drive/竞赛等无需改本机代码的任务（同会话后续续聊也会自动沿用）',
+    ),
   async: z
     .boolean()
     .optional()
@@ -68,6 +74,12 @@ const SUBAGENT_ATTACH_SESSION_SHAPE = {
   model: SubagentModelPreferenceSchema.optional().describe(
     '可选模型档位（default / auto / hydrogen / neon / carbon），默认 default',
   ),
+  pure: z
+    .boolean()
+    .optional()
+    .describe(
+      '纯净模式（默认 false）：设为 true 时标记该接管会话后续续聊也不注入 MCP / 项目包装指令头',
+    ),
   title: z.string().optional().describe('自定义会话标题；留空时同步阶段自动从网页提取'),
   sync: z
     .boolean()

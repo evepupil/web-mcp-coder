@@ -187,7 +187,7 @@ export class SubagentService {
     const config = await this.getConfig();
     const browser = await this.requireBrowser(config);
     const windowMode: SubagentWindowMode = input.windowMode ?? config.windowMode;
-    const { session, provider, mode, model } = await resolveOrCreateSession({
+    const { session, provider, mode, model, pure } = await resolveOrCreateSession({
       ctx: this.ctx,
       input,
       config,
@@ -212,6 +212,7 @@ export class SubagentService {
             userPrompt: input.prompt,
             mode,
             model,
+            pure,
             windowMode,
             browser,
             config,
@@ -263,6 +264,7 @@ export class SubagentService {
           userPrompt: input.prompt,
           mode,
           model,
+          pure,
           windowMode,
           browser,
           config,
@@ -307,6 +309,7 @@ export class SubagentService {
       project: project.alias,
       mode,
       model,
+      pure,
       status: 'running',
       async: true,
       reply: '',
@@ -360,6 +363,7 @@ export class SubagentService {
       project: session.projectAlias,
       mode: session.mode,
       model: session.model,
+      pure: session.pure,
       status: session.status,
       turnCount: session.turnCount,
       title: session.title,

@@ -48,3 +48,8 @@ platform behaviors so the main AI can dispatch reliable tasks and handle edge ca
   - Once attached, pass the returned `sessionId` to `subagent_run` to seamlessly continue in the original conversation context without losing history.
 - **Read-only live inspection**: Call `subagent_inspect_session({ sessionId })` (or pass `conversation` directly to peek without registering) to fetch live generation status, `hasPendingConfirm`, `progressText`, and chronological `messages` from the browser without sending a prompt.
 - **Polling an externally running task**: For an attached conversation that is still running in Gemini Web (not started by the current daemon's queue), pass `live: true` to `subagent_poll` (or use `wmc subagent poll <sessionId> --live --wait`) so each poll reads fresh progress directly from the web page until completion.
+
+### E. Pure Mode (`pure: true` / `--pure`) & Strict Work Mode Verification
+- **Pure cloud-sandbox tasks (no local MCP)**: When the task runs strictly inside Gemini Work's cloud Linux VM / Google Drive (such as competitions, standalone analysis, or benchmarks) and does not need to modify local repo files over Remote Coding MCP, pass `pure: true` (or `--pure` via CLI) to `subagent_run` / `subagent_attach_session`.
+  - Pure mode sends the user's `prompt` verbatim with zero MCP or project-permission header injection and is persisted on the session for subsequent follow-up turns.
+- **No silent fallback to Chat**: When creating a new `mode: "task"` session, the plugin verifies that the page's Work/Task toggle actually became active before submitting; if the toggle cannot be found or verified, it aborts with a clear `SUBAGENT_ERROR` instead of silently sending the task as a normal chat.

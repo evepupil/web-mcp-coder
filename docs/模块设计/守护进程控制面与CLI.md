@@ -241,4 +241,5 @@ packages/cli/
 - `2026-12-08`：`wmc subagent run` 新增 `--mode <chat|task>`、`--model`、`--async` / `--sync` 参数，新增 `wmc subagent poll <sessionId> [--wait] [--interval <ms>]` 命令与格式化器，支持异步派发并轮询追踪云端沙箱任务进度与结果。
 - `2026-12-08`：`/api/tunnel` 与 `wmc tunnel config` 新增 `protocol`（`http2` / `quic` / `auto`，默认 `http2`）传输协议字段支持，`wmc tunnel status` 同步展示当前传输协议。
 - `2026-12-08`：`wmc subagent` 新增 `attach`（接管已有网页对话并登记到本地会话列表）与 `inspect`（只读抓网页实时进度与历史问答）子命令及格式化展示，`wmc subagent poll` 新增 `--live` 实时拉取网页进度选项。
+- `2026-12-09`：`wmc subagent run` 与 `wmc subagent attach` 新增 `--pure`（及 `run --no-pure`）纯净模式开关，格式化器同步展示纯净模式标识。
 - `2026-12-08`：新增 `packages/daemon/src/skill/` 与 `/api/skill`、`/api/skill/raw`、`/api/skill/install` 内部控制面路由，支持工作台检测本机主 AI 技能目录状态并原子安装 `SKILL.md`。

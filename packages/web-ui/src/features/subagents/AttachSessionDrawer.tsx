@@ -7,6 +7,7 @@ export interface AttachSessionFormValues {
   readonly project: string;
   readonly conversation: string;
   readonly mode: SubagentExecutionMode;
+  readonly pure: boolean;
   readonly title: string;
   readonly sync: boolean;
 }
@@ -47,6 +48,7 @@ export function AttachSessionDrawer({
   const [project, setProject] = useState('');
   const [conversation, setConversation] = useState('');
   const [mode, setMode] = useState<SubagentExecutionMode>(defaultMode);
+  const [pure, setPure] = useState(false);
   const [title, setTitle] = useState('');
   const [sync, setSync] = useState(true);
 
@@ -57,6 +59,7 @@ export function AttachSessionDrawer({
     setConversation('');
     setTitle('');
     setMode(defaultMode);
+    setPure(false);
     setSync(true);
     setProject((prev) => {
       if (enabledProjects.some((item) => item.alias === prev)) {
@@ -77,6 +80,7 @@ export function AttachSessionDrawer({
       project,
       conversation: conversation.trim(),
       mode,
+      pure,
       title: title.trim(),
       sync,
     });
@@ -159,6 +163,11 @@ export function AttachSessionDrawer({
             onChange={(event) => setTitle(event.target.value)}
             placeholder="留空自动从网页提取"
           />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[12px] text-[var(--text-secondary)]">
+          <span>纯净模式（续聊不注入 MCP 指令）</span>
+          <Switch checked={pure} disabled={submitting} onChange={setPure} ariaLabel="纯净模式" />
         </div>
 
         <div className="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[12px] text-[var(--text-secondary)]">

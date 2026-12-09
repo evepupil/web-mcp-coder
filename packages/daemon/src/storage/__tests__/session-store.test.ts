@@ -132,18 +132,20 @@ describe('SessionStore', () => {
     expect(await store.get(session.sessionId)).toBeNull();
   });
 
-  it('支持持久化任务模式、模型偏好、实时进度与最新回复内容', async () => {
+  it('支持持久化任务模式、模型偏好、纯净模式、实时进度与最新回复内容', async () => {
     const created = await store.create({
       provider: 'gemini-web',
       projectAlias: 'web-mcp',
       mode: 'task',
       model: 'carbon',
+      pure: true,
       status: 'running',
       progressText: '正在沙箱中执行测试',
     });
 
     expect(created.mode).toBe('task');
     expect(created.model).toBe('carbon');
+    expect(created.pure).toBe(true);
     expect(created.progressText).toBe('正在沙箱中执行测试');
     expect(created.lastReply).toBeNull();
 
@@ -154,8 +156,12 @@ describe('SessionStore', () => {
       incrementTurnCount: 1,
     });
     expect(completed?.mode).toBe('task');
+    expect(completed?.pure).toBe(true);
     expect(completed?.progressText).toBeNull();
     expect(completed?.lastReply).toBe('已完成模块重构并通过全部测试');
     expect(completed?.turnCount).toBe(1);
+
+    const toggled = await store.update(created.sessionId, { pure: false });
+    expect(toggled?.pure).toBe(false);
   });
 });

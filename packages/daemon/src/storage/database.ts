@@ -71,6 +71,7 @@ const MIGRATION_STATEMENTS: readonly string[] = [
     project_alias TEXT NOT NULL,
     mode TEXT NOT NULL DEFAULT 'chat',
     model TEXT NOT NULL DEFAULT 'default',
+    pure INTEGER NOT NULL DEFAULT 0,
     conversation_url TEXT,
     title TEXT NOT NULL,
     status TEXT NOT NULL,
@@ -95,6 +96,7 @@ const SUBAGENT_SESSION_EXTRA_COLUMNS: readonly {
 }[] = [
   { name: 'mode', definition: "TEXT NOT NULL DEFAULT 'chat'" },
   { name: 'model', definition: "TEXT NOT NULL DEFAULT 'default'" },
+  { name: 'pure', definition: 'INTEGER NOT NULL DEFAULT 0' },
   { name: 'progress_text', definition: 'TEXT' },
   { name: 'last_reply', definition: 'TEXT' },
 ];

@@ -21,7 +21,7 @@ import {
 } from './sqlite-row.js';
 
 const SESSION_COLUMNS = `
-  session_id, provider, project_alias, mode, model, conversation_url, title,
+  session_id, provider, project_alias, mode, model, pure, conversation_url, title,
   status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply
 `;
 
@@ -33,6 +33,7 @@ export interface CreateSessionInput {
   projectAlias: string;
   mode?: SubagentExecutionMode | undefined;
   model?: SubagentModelPreference | undefined;
+  pure?: boolean | undefined;
   conversationUrl?: string | null | undefined;
   title?: string | undefined;
   status?: SubagentSessionStatus | undefined;
@@ -86,6 +87,7 @@ function mapSessionRow(raw: unknown): SubagentSession | null {
     projectAlias: readSqlString(raw, 'project_alias'),
     mode: toExecutionMode(readSqlString(raw, 'mode')),
     model: toModelPreference(readSqlString(raw, 'model')),
+    pure: readSqlNumber(raw, 'pure') === 1,
     conversationUrl: readSqlNullableString(raw, 'conversation_url'),
     title: readSqlString(raw, 'title'),
     status: toSessionStatus(readSqlString(raw, 'status')),
@@ -162,6 +164,7 @@ export class SessionStore implements PluginSessionStorePort {
       projectAlias: input.projectAlias,
       mode: input.mode ?? 'chat',
       model: input.model ?? 'default',
+      pure: input.pure ?? false,
       conversationUrl: input.conversationUrl ?? null,
       title: input.title ?? '',
       status: input.status ?? 'idle',
@@ -176,9 +179,9 @@ export class SessionStore implements PluginSessionStorePort {
     this.db
       .prepare(
         `INSERT INTO subagent_sessions (
-           session_id, provider, project_alias, mode, model, conversation_url, title,
+           session_id, provider, project_alias, mode, model, pure, conversation_url, title,
            status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         session.sessionId,
@@ -186,6 +189,7 @@ export class SessionStore implements PluginSessionStorePort {
         session.projectAlias,
         session.mode,
         session.model,
+        session.pure ? 1 : 0,
         session.conversationUrl,
         session.title,
         session.status,
@@ -214,6 +218,10 @@ export class SessionStore implements PluginSessionStorePort {
     if (patch.model !== undefined) {
       assignments.push('model = ?');
       params.push(patch.model);
+    }
+    if (patch.pure !== undefined) {
+      assignments.push('pure = ?');
+      params.push(patch.pure ? 1 : 0);
     }
     if (patch.conversationUrl !== undefined) {
       assignments.push('conversation_url = ?');

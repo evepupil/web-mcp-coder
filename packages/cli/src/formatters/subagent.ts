@@ -116,7 +116,13 @@ export function renderSubagentSessions(data: unknown): string {
     sessions.map((session) => [
       session.sessionId,
       session.provider,
-      session.mode === 'task' ? '任务' : '对话',
+      session.mode === 'task'
+        ? session.pure
+          ? '任务·纯净'
+          : '任务'
+        : session.pure
+          ? '对话·纯净'
+          : '对话',
       session.projectAlias,
       session.status,
       String(session.turnCount),
@@ -130,7 +136,10 @@ function renderRunResultBody(result: SubagentRunResult): string {
   const headerEntries: [string, string][] = [
     ['会话 ID', result.sessionId],
     ['Provider', result.provider],
-    ['模式', result.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）'],
+    [
+      '模式',
+      `${result.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）'}${result.pure === true ? ' · 纯净模式' : ''}`,
+    ],
     ['状态', result.async ? `${result.status}（异步已派发）` : result.status],
     ['项目', result.project],
     ['耗时', formatDurationMs(result.durationMs)],
@@ -187,7 +196,10 @@ function renderPollResultBody(result: SubagentPollResult): string {
   const headerEntries: [string, string][] = [
     ['会话 ID', result.sessionId],
     ['Provider', result.provider],
-    ['模式', result.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）'],
+    [
+      '模式',
+      `${result.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）'}${result.pure === true ? ' · 纯净模式' : ''}`,
+    ],
     ['项目', result.project],
     ['状态', result.status],
     ['轮次', String(result.turnCount)],
@@ -308,7 +320,10 @@ function renderAttachResultBody(result: SubagentAttachResult): string {
     ['会话 ID', session.sessionId],
     ['项目', session.projectAlias],
     ['Provider', session.provider],
-    ['模式', session.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）'],
+    [
+      '模式',
+      `${session.mode === 'task' ? 'task（云端沙箱）' : 'chat（对话）'}${session.pure ? ' · 纯净模式' : ''}`,
+    ],
     ['状态', session.status],
     ['轮次', String(session.turnCount)],
     ['标题', session.title || '-'],

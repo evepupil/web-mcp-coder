@@ -61,6 +61,7 @@ If Local Control MCP is not mounted in your environment, use the \`wmc\` CLI wit
 
 Optional controls:
 - \`model\`: \`default\` (keep page selection), \`auto\`, \`hydrogen\`, \`neon\`, or \`carbon\`.
+- \`pure\`: set \`true\` (\`--pure\` in CLI) for pure cloud-sandbox / Google Drive / standalone Work tasks that do **not** edit local files via Remote Coding MCP — sends \`prompt\` verbatim without injecting any MCP/project header and persists across follow-up turns.
 - \`windowMode\`: \`headless\` (background) or \`headed\` (visible browser window for debugging or CAPTCHA/login checks).
 - \`async\`: set \`true\` or \`false\` explicitly to override the mode default.
 

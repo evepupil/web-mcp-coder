@@ -188,6 +188,7 @@ export async function inspectSubagentSession(
       project: existingSession.projectAlias,
       mode: existingSession.mode,
       model: existingSession.model,
+      pure: existingSession.pure,
       status: existingSession.status,
       title: existingSession.title,
       conversationUrl: targetUrl,
@@ -271,6 +272,7 @@ export async function inspectSubagentSession(
       project: existingSession?.projectAlias ?? null,
       mode: existingSession?.mode ?? null,
       model: existingSession?.model ?? null,
+      pure: existingSession?.pure ?? null,
       status: derivedStatus,
       title: derivedTitle,
       conversationUrl: resolvedUrl,
@@ -338,12 +340,17 @@ export async function attachExistingSession(
     }
     alreadyExisted = true;
     session = matched;
+    const reusePatch: { title?: string; pure?: boolean } = {};
     if (explicitTitle.length > 0 && explicitTitle !== matched.title) {
-      const renamed = await deps.ctx.sessions.update(matched.sessionId, {
-        title: buildSessionTitle(explicitTitle, 60),
-      });
-      if (renamed !== null) {
-        session = renamed;
+      reusePatch.title = buildSessionTitle(explicitTitle, 60);
+    }
+    if (input.pure !== undefined && input.pure !== matched.pure) {
+      reusePatch.pure = input.pure;
+    }
+    if (Object.keys(reusePatch).length > 0) {
+      const updated = await deps.ctx.sessions.update(matched.sessionId, reusePatch);
+      if (updated !== null) {
+        session = updated;
         await deps.onSessionsChanged();
       }
     }
@@ -361,6 +368,7 @@ export async function attachExistingSession(
       projectAlias: project.alias,
       mode: input.mode ?? deps.config.defaultMode,
       model: input.model ?? deps.config.defaultModel,
+      pure: input.pure ?? false,
       conversationUrl: targetUrl,
       title: initialTitle,
       status: 'idle',
