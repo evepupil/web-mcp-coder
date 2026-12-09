@@ -11,6 +11,15 @@ export {
   resolveGeminiConversationUrl,
   sliceConversationMessages,
 } from './gemini-web/history-reader.js';
+export {
+  type ExecutionModeSwitchResult,
+  type ModeControlStateSnapshot,
+  type ModePairSnapshot,
+  didModePairFlipToTarget,
+  isModeControlStateActive,
+  matchExecutionModeLabel,
+  selectExecutionMode,
+} from './gemini-web/mode-controls.js';
 export { GeminiWebProvider } from './gemini-web/provider.js';
 export {
   GEMINI_ACTIVE_BUSY_SELECTORS,

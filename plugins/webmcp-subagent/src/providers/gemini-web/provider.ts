@@ -198,7 +198,42 @@ export class GeminiWebProvider implements WebProvider {
     params: SubmitPromptParams,
   ): Promise<SubmittedPromptHandle> {
     if (params.isNewSession) {
-      await selectExecutionMode(page, params.mode);
+      const modeSwitch = await selectExecutionMode(page, params.mode);
+      if (params.mode === 'task' && (!modeSwitch.switched || !modeSwitch.verified)) {
+        const observed =
+          modeSwitch.observedControls.length > 0
+            ? `；页面可见按钮: ${modeSwitch.observedControls.slice(0, 8).join(' / ')}`
+            : '';
+        const reason =
+          modeSwitch.method === 'not_found'
+            ? '未在新建对话页找到「任务 / Work」模式切换按钮'
+            : `已点击「${modeSwitch.matchedLabel ?? '任务'}」按钮但未能确认切换生效`;
+        throw new WmcError(
+          'SUBAGENT_ERROR',
+          `切换到 Gemini 任务（Work）云端沙箱模式失败（${reason}${observed}），已中止发送以免误退回普通聊天模式。请切换有头窗口排查页面状态或确认当前账号已开启任务模式。`,
+          {
+            details: {
+              provider: this.id,
+              mode: params.mode,
+              method: modeSwitch.method,
+              observedControls: modeSwitch.observedControls,
+            },
+          },
+        );
+      }
+      if (params.mode === 'chat' && modeSwitch.method === 'not_verified') {
+        throw new WmcError(
+          'SUBAGENT_ERROR',
+          `切换到 Gemini 对话（Chat）模式失败（已点击「${modeSwitch.matchedLabel ?? '对话'}」但未能确认切换生效），已中止发送。`,
+          {
+            details: {
+              provider: this.id,
+              mode: params.mode,
+              method: modeSwitch.method,
+            },
+          },
+        );
+      }
     }
     if (params.model !== 'default') {
       await selectModelPreference(page, params.model);

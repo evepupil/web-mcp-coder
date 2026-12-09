@@ -65,7 +65,12 @@ export const GEMINI_RESPONSE_BLOCK_SELECTORS: readonly string[] = [
   '[data-message-author-role="model"]',
 ];
 
-// 新对话页面的「对话 / 任务」分段切换按钮选择器
+// 新对话页面的「对话 / 任务（Work）」分段切换按钮选择器与语义标签
+export const GEMINI_EXECUTION_MODE_LABELS: Readonly<Record<'chat' | 'task', readonly string[]>> = {
+  chat: ['对话', '聊天', 'chat'],
+  task: ['任务', '工作', 'task', 'work'],
+};
+
 export const GEMINI_EXECUTION_MODE_SELECTORS: Readonly<Record<'chat' | 'task', readonly string[]>> =
   {
     chat: [
@@ -73,16 +78,39 @@ export const GEMINI_EXECUTION_MODE_SELECTORS: Readonly<Record<'chat' | 'task', r
       'button.gem-segmented-button-action:text-is("Chat")',
       'button.gem-segmented-button-action:has-text("对话")',
       'button.gem-segmented-button-action:has-text("Chat")',
+      '[role="tab"]:has-text("对话")',
+      '[role="tab"]:has-text("Chat")',
+      '[role="radio"]:has-text("对话")',
+      '[role="radio"]:has-text("Chat")',
+      'mat-button-toggle button:has-text("对话")',
+      'mat-button-toggle button:has-text("Chat")',
     ],
     task: [
       'button.gem-segmented-button-action:text-is("任务")',
+      'button.gem-segmented-button-action:text-is("工作")',
       'button.gem-segmented-button-action:text-is("Task")',
       'button.gem-segmented-button-action:text-is("Work")',
       'button.gem-segmented-button-action:has-text("任务")',
+      'button.gem-segmented-button-action:has-text("工作")',
       'button.gem-segmented-button-action:has-text("Task")',
       'button.gem-segmented-button-action:has-text("Work")',
+      '[role="tab"]:has-text("任务")',
+      '[role="tab"]:has-text("工作")',
+      '[role="tab"]:has-text("Work")',
+      '[role="tab"]:has-text("Task")',
+      '[role="radio"]:has-text("任务")',
+      '[role="radio"]:has-text("工作")',
+      '[role="radio"]:has-text("Work")',
+      '[role="radio"]:has-text("Task")',
+      'mat-button-toggle button:has-text("任务")',
+      'mat-button-toggle button:has-text("工作")',
+      'mat-button-toggle button:has-text("Work")',
+      'mat-button-toggle button:has-text("Task")',
     ],
   };
+
+export const GEMINI_MODE_SWITCH_EXCLUDED_CLOSEST =
+  'bard-sidenav, chat-history, user-query, model-response, .follow-up-button, .remy-plan-pill';
 
 export const GEMINI_MODEL_MENU_BUTTON_SELECTORS: readonly string[] = [
   'button[data-test-id="bard-mode-menu-button"]',

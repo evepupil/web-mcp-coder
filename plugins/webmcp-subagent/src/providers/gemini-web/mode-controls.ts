@@ -1,46 +1,513 @@
 import type { SubagentExecutionMode, SubagentModelPreference } from '@wmc/shared';
 import type { Page } from 'playwright-core';
 import {
-  GEMINI_EXECUTION_MODE_SELECTORS,
+  GEMINI_EXECUTION_MODE_LABELS,
   GEMINI_MODEL_MENU_BUTTON_SELECTORS,
   GEMINI_MODEL_OPTION_LABELS,
+  GEMINI_MODE_SWITCH_EXCLUDED_CLOSEST,
   GEMINI_PROGRESS_STEP_SELECTORS,
 } from './selectors.js';
 
 const MAX_PROGRESS_TEXT_LENGTH = 180;
-const EXECUTION_MODE_WAIT_MS = 5_000;
+const EXECUTION_MODE_WAIT_MS = 12_000;
+const EXECUTION_MODE_CLICK_ATTEMPTS = 3;
+const POST_CLICK_VERIFY_WAIT_MS = 450;
+
+const TARGET_MARKER_ATTR = 'data-wmc-mode-target';
+const SIBLING_MARKER_ATTR = 'data-wmc-mode-sibling';
+
+const ACTIVE_CLASS_TOKEN_PATTERN =
+  /(?:^|[-_])(selected|checked|active|pressed|current|on)(?:$|[-_])/iu;
+const MODE_BADGE_SUFFIX_PATTERN =
+  /(?:\s*(?:\(|（)?(?:new|beta|preview|alpha|新|实验|测试|模式|mode)(?:\)|）)?)+$/iu;
+
+export interface ModeControlStateSnapshot {
+  readonly label: string;
+  readonly active: boolean;
+  readonly ariaState: string;
+  readonly classSignature: string;
+  readonly bgColor: string;
+}
+
+export interface ModePairSnapshot {
+  readonly target: ModeControlStateSnapshot;
+  readonly sibling: ModeControlStateSnapshot | null;
+  readonly method: 'pair' | 'single';
+  readonly editorPlaceholder: string;
+  readonly observedControls: readonly string[];
+}
+
+export interface ExecutionModeSwitchResult {
+  readonly switched: boolean;
+  readonly verified: boolean;
+  readonly method: 'already_active' | 'pair_click' | 'single_click' | 'not_found' | 'not_verified';
+  readonly matchedLabel?: string | undefined;
+  readonly observedControls: readonly string[];
+}
 
 /**
- * 在新对话页等待「对话 / 任务」分段按钮挂载后切换到目标执行模式。
- * 既有会话已锁定所属模式，仅对新建对话页生效。
+ * 归一化按钮展示文本（剔除多余空白与大小写差异），判断其是否对应 chat 或 task（Work）执行模式。
+ */
+export function matchExecutionModeLabel(rawLabel: string): SubagentExecutionMode | null {
+  const collapsed = rawLabel.replace(/\s+/gu, ' ').trim().toLowerCase();
+  if (collapsed.length === 0 || collapsed.length > 28) {
+    return null;
+  }
+  const normalized = collapsed.replace(MODE_BADGE_SUFFIX_PATTERN, '').trim();
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  for (const label of GEMINI_EXECUTION_MODE_LABELS.task) {
+    if (normalized === label.toLowerCase()) {
+      return 'task';
+    }
+  }
+  for (const label of GEMINI_EXECUTION_MODE_LABELS.chat) {
+    if (normalized === label.toLowerCase()) {
+      return 'chat';
+    }
+  }
+  return null;
+}
+
+/**
+ * 判断单个模式切换控件及其外层分段容器是否已处于明确的激活/选中状态。
+ */
+export function isModeControlStateActive(params: {
+  readonly ariaPressed?: string | null | undefined;
+  readonly ariaSelected?: string | null | undefined;
+  readonly ariaChecked?: string | null | undefined;
+  readonly dataSelected?: string | null | undefined;
+  readonly dataActive?: string | null | undefined;
+  readonly classNames?: readonly string[] | undefined;
+}): boolean {
+  if (
+    params.ariaPressed === 'true' ||
+    params.ariaSelected === 'true' ||
+    params.ariaChecked === 'true' ||
+    params.dataSelected === 'true' ||
+    params.dataActive === 'true'
+  ) {
+    return true;
+  }
+
+  if (params.classNames !== undefined) {
+    for (const rawClass of params.classNames) {
+      for (const token of rawClass.split(/\s+/u)) {
+        if (token.length > 0 && ACTIVE_CLASS_TOKEN_PATTERN.test(token)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * 综合判断点击目标模式按钮后页面是否确实完成了状态切换：
+ * 1. 目标按钮呈现明确的 ARIA/类名选中态（且对端模式按钮未选中）；
+ * 2. 若页面使用混淆类名且无 ARIA 标记，则比对点击前后的目标/对端样式与占位文案是否发生真实翻转。
+ */
+export function didModePairFlipToTarget(
+  before: ModePairSnapshot,
+  after: ModePairSnapshot,
+): boolean {
+  if (after.target.active && (after.sibling === null || !after.sibling.active)) {
+    return true;
+  }
+
+  const targetChanged =
+    after.target.ariaState !== before.target.ariaState ||
+    after.target.classSignature !== before.target.classSignature ||
+    after.target.bgColor !== before.target.bgColor;
+
+  if (!targetChanged) {
+    return false;
+  }
+
+  if (after.sibling !== null && before.sibling !== null) {
+    const siblingChanged =
+      after.sibling.ariaState !== before.sibling.ariaState ||
+      after.sibling.classSignature !== before.sibling.classSignature ||
+      after.sibling.bgColor !== before.sibling.bgColor;
+    if (siblingChanged) {
+      return true;
+    }
+  }
+
+  if (
+    before.editorPlaceholder.length > 0 &&
+    after.editorPlaceholder.length > 0 &&
+    after.editorPlaceholder !== before.editorPlaceholder
+  ) {
+    return true;
+  }
+
+  return after.target.active;
+}
+
+/**
+ * 在页面上下文中定位「对话 / 任务（Work）」分段切换控件，剔除图标字体噪音并标记目标与对端节点。
+ */
+async function probeExecutionModeControls(
+  page: Page,
+  targetMode: SubagentExecutionMode,
+): Promise<{
+  readonly pair: ModePairSnapshot | null;
+  readonly observedControls: readonly string[];
+}> {
+  return await page
+    .evaluate(
+      ({ desiredMode, chatLabels, taskLabels, excludedClosest, targetAttr, siblingAttr }) => {
+        for (const el of document.querySelectorAll(`[${targetAttr}], [${siblingAttr}]`)) {
+          el.removeAttribute(targetAttr);
+          el.removeAttribute(siblingAttr);
+        }
+
+        const activeTokenPattern =
+          /(?:^|[-_])(selected|checked|active|pressed|current|on)(?:$|[-_])/i;
+
+        const isVisible = (el: Element): el is HTMLElement => {
+          if (!(el instanceof HTMLElement)) {
+            return false;
+          }
+          if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
+            return false;
+          }
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) {
+            return false;
+          }
+          const style = window.getComputedStyle(el);
+          if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') {
+            return false;
+          }
+          return el.closest(excludedClosest) === null;
+        };
+
+        const extractCleanLabel = (el: HTMLElement): string => {
+          const clone = el.cloneNode(true) as HTMLElement;
+          for (const icon of clone.querySelectorAll(
+            'mat-icon, .material-icons, .material-symbols-outlined, .google-symbols, svg',
+          )) {
+            icon.remove();
+          }
+          const text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+          if (text.length > 0) {
+            return text;
+          }
+          return (el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+        };
+
+        const badgeSuffixPattern =
+          /(?:\s*(?:\(|（)?(?:new|beta|preview|alpha|新|实验|测试|模式|mode)(?:\)|）)?)+$/i;
+
+        const classify = (label: string): 'chat' | 'task' | null => {
+          const collapsed = label.toLowerCase();
+          if (collapsed.length === 0 || collapsed.length > 28) {
+            return null;
+          }
+          const norm = collapsed.replace(badgeSuffixPattern, '').trim();
+          if (norm.length === 0) {
+            return null;
+          }
+          if (taskLabels.includes(norm)) {
+            return 'task';
+          }
+          if (chatLabels.includes(norm)) {
+            return 'chat';
+          }
+          return null;
+        };
+
+        const hasActiveClass = (el: Element | null): boolean => {
+          if (el === null || typeof el.className !== 'string') {
+            return false;
+          }
+          return el.className
+            .split(/\s+/)
+            .some((token) => token.length > 0 && activeTokenPattern.test(token));
+        };
+
+        const readControlState = (el: HTMLElement, label: string) => {
+          const wrapper = el.closest(
+            'mat-button-toggle, .gem-segmented-button, .mdc-segmented-button__segment, [role="tab"], [role="radio"]',
+          );
+          const ariaPressed =
+            el.getAttribute('aria-pressed') ?? wrapper?.getAttribute('aria-pressed') ?? '';
+          const ariaSelected =
+            el.getAttribute('aria-selected') ?? wrapper?.getAttribute('aria-selected') ?? '';
+          const ariaChecked =
+            el.getAttribute('aria-checked') ?? wrapper?.getAttribute('aria-checked') ?? '';
+          const dataSelected =
+            el.getAttribute('data-selected') ?? wrapper?.getAttribute('data-selected') ?? '';
+          const dataActive =
+            el.getAttribute('data-active') ?? wrapper?.getAttribute('data-active') ?? '';
+
+          const active =
+            ariaPressed === 'true' ||
+            ariaSelected === 'true' ||
+            ariaChecked === 'true' ||
+            dataSelected === 'true' ||
+            dataActive === 'true' ||
+            hasActiveClass(el) ||
+            hasActiveClass(wrapper) ||
+            hasActiveClass(el.parentElement);
+
+          const style = window.getComputedStyle(el);
+          const parentClass =
+            wrapper && typeof wrapper.className === 'string'
+              ? wrapper.className
+              : el.parentElement && typeof el.parentElement.className === 'string'
+                ? el.parentElement.className
+                : '';
+
+          return {
+            label,
+            active,
+            ariaState: `${ariaPressed}|${ariaSelected}|${ariaChecked}|${dataSelected}|${dataActive}`,
+            classSignature: `${typeof el.className === 'string' ? el.className : ''}::${parentClass}`,
+            bgColor: `${style.backgroundColor}|${style.color}`,
+          };
+        };
+
+        const readEditorPlaceholder = (): string => {
+          const editor = document.querySelector(
+            'rich-textarea div.ql-editor[contenteditable="true"], div.ql-editor[contenteditable="true"]',
+          );
+          if (editor instanceof HTMLElement) {
+            return (
+              editor.getAttribute('data-placeholder') ||
+              editor.getAttribute('aria-label') ||
+              ''
+            ).trim();
+          }
+          return '';
+        };
+
+        const candidates = Array.from(
+          document.querySelectorAll(
+            'button, [role="tab"], [role="radio"], mat-button-toggle button, [role="menuitemradio"]',
+          ),
+        );
+
+        const chatControls: { el: HTMLElement; label: string; isSegmented: boolean }[] = [];
+        const taskControls: { el: HTMLElement; label: string; isSegmented: boolean }[] = [];
+        const observedControls: string[] = [];
+
+        for (const node of candidates) {
+          if (!isVisible(node)) {
+            continue;
+          }
+          const label = extractCleanLabel(node);
+          if (label.length === 0) {
+            continue;
+          }
+          const isSegmented =
+            node.classList.contains('gem-segmented-button-action') ||
+            node.closest(
+              '.gem-segmented-button-group, mat-button-toggle-group, [role="tablist"], [role="radiogroup"], .mdc-segmented-button',
+            ) !== null;
+
+          if (isSegmented || label.length <= 16) {
+            if (observedControls.length < 16) {
+              observedControls.push(label);
+            }
+          }
+
+          const matched = classify(label);
+          if (matched === 'chat') {
+            chatControls.push({ el: node, label, isSegmented });
+          } else if (matched === 'task') {
+            taskControls.push({ el: node, label, isSegmented });
+          }
+        }
+
+        const findSharedPair = (): {
+          target: { el: HTMLElement; label: string };
+          sibling: { el: HTMLElement; label: string };
+        } | null => {
+          const pairs: {
+            chat: { el: HTMLElement; label: string; isSegmented: boolean };
+            task: { el: HTMLElement; label: string; isSegmented: boolean };
+            distance: number;
+          }[] = [];
+
+          for (const chat of chatControls) {
+            for (const task of taskControls) {
+              let ancestor: Element | null = chat.el.parentElement;
+              let depth = 0;
+              while (ancestor !== null && depth <= 5) {
+                if (ancestor.contains(task.el)) {
+                  pairs.push({ chat, task, distance: depth });
+                  break;
+                }
+                ancestor = ancestor.parentElement;
+                depth += 1;
+              }
+            }
+          }
+
+          if (pairs.length === 0) {
+            return null;
+          }
+
+          pairs.sort((left, right) => {
+            const leftSeg = left.chat.isSegmented && left.task.isSegmented ? 0 : 1;
+            const rightSeg = right.chat.isSegmented && right.task.isSegmented ? 0 : 1;
+            if (leftSeg !== rightSeg) {
+              return leftSeg - rightSeg;
+            }
+            return left.distance - right.distance;
+          });
+
+          const best = pairs[0];
+          if (!best) {
+            return null;
+          }
+          return desiredMode === 'task'
+            ? { target: best.task, sibling: best.chat }
+            : { target: best.chat, sibling: best.task };
+        };
+
+        const editorPlaceholder = readEditorPlaceholder();
+        const sharedPair = findSharedPair();
+        if (sharedPair !== null) {
+          sharedPair.target.el.setAttribute(targetAttr, desiredMode);
+          sharedPair.sibling.el.setAttribute(siblingAttr, desiredMode === 'task' ? 'chat' : 'task');
+          return {
+            pair: {
+              target: readControlState(sharedPair.target.el, sharedPair.target.label),
+              sibling: readControlState(sharedPair.sibling.el, sharedPair.sibling.label),
+              method: 'pair' as const,
+              editorPlaceholder,
+              observedControls,
+            },
+            observedControls,
+          };
+        }
+
+        const singleList = desiredMode === 'task' ? taskControls : chatControls;
+        const single = singleList.find((item) => item.isSegmented) ?? singleList[0] ?? null;
+        if (single !== null) {
+          single.el.setAttribute(targetAttr, desiredMode);
+          return {
+            pair: {
+              target: readControlState(single.el, single.label),
+              sibling: null,
+              method: 'single' as const,
+              editorPlaceholder,
+              observedControls,
+            },
+            observedControls,
+          };
+        }
+
+        return {
+          pair: null,
+          observedControls,
+        };
+      },
+      {
+        desiredMode: targetMode,
+        chatLabels: [...GEMINI_EXECUTION_MODE_LABELS.chat],
+        taskLabels: [...GEMINI_EXECUTION_MODE_LABELS.task],
+        excludedClosest: GEMINI_MODE_SWITCH_EXCLUDED_CLOSEST,
+        targetAttr: TARGET_MARKER_ATTR,
+        siblingAttr: SIBLING_MARKER_ATTR,
+      },
+    )
+    .catch(() => ({
+      pair: null,
+      observedControls: [] as readonly string[],
+    }));
+}
+
+/**
+ * 在新对话页等待「对话 / 任务（Work）」切换控件挂载，点击并严格校验目标模式已生效。
+ * 既有会话已锁定所属模式，仅对新建对话页调用。
  */
 export async function selectExecutionMode(
   page: Page,
   mode: SubagentExecutionMode,
-): Promise<boolean> {
-  const selectors = GEMINI_EXECUTION_MODE_SELECTORS[mode];
+): Promise<ExecutionModeSwitchResult> {
   const deadline = Date.now() + EXECUTION_MODE_WAIT_MS;
+  let lastObservedControls: readonly string[] = [];
 
   while (Date.now() < deadline) {
-    for (const selector of selectors) {
-      const button = page.locator(selector).first();
-      const visible = await button.isVisible().catch(() => false);
-      if (!visible) {
-        continue;
+    const probed = await probeExecutionModeControls(page, mode);
+    if (probed.observedControls.length > 0) {
+      lastObservedControls = probed.observedControls;
+    }
+
+    if (probed.pair === null) {
+      await page.waitForTimeout(250);
+      continue;
+    }
+
+    const initial = probed.pair;
+    if (initial.target.active && (initial.sibling === null || !initial.sibling.active)) {
+      return {
+        switched: true,
+        verified: true,
+        method: 'already_active',
+        matchedLabel: initial.target.label,
+        observedControls: initial.observedControls,
+      };
+    }
+
+    for (let attempt = 1; attempt <= EXECUTION_MODE_CLICK_ATTEMPTS; attempt += 1) {
+      const targetLocator = page.locator(`[${TARGET_MARKER_ATTR}="${mode}"]`).first();
+      if (attempt < EXECUTION_MODE_CLICK_ATTEMPTS) {
+        await targetLocator.scrollIntoViewIfNeeded().catch(() => undefined);
+        await targetLocator.click({ timeout: 3_000 }).catch(() => undefined);
+      } else {
+        await page
+          .evaluate(
+            ({ attr, val }) => {
+              const el = document.querySelector(`[${attr}="${val}"]`);
+              if (el instanceof HTMLElement) {
+                el.click();
+              }
+            },
+            { attr: TARGET_MARKER_ATTR, val: mode },
+          )
+          .catch(() => undefined);
       }
 
-      const clicked = await button
-        .click({ timeout: 3_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (clicked) {
-        await page.waitForTimeout(500);
-        return true;
+      await page.waitForTimeout(POST_CLICK_VERIFY_WAIT_MS);
+      const afterProbe = await probeExecutionModeControls(page, mode);
+      if (afterProbe.observedControls.length > 0) {
+        lastObservedControls = afterProbe.observedControls;
+      }
+
+      if (afterProbe.pair !== null && didModePairFlipToTarget(initial, afterProbe.pair)) {
+        return {
+          switched: true,
+          verified: true,
+          method: initial.method === 'pair' ? 'pair_click' : 'single_click',
+          matchedLabel: afterProbe.pair.target.label,
+          observedControls: afterProbe.observedControls,
+        };
       }
     }
-    await page.waitForTimeout(200);
+
+    return {
+      switched: false,
+      verified: false,
+      method: 'not_verified',
+      matchedLabel: initial.target.label,
+      observedControls: lastObservedControls,
+    };
   }
-  return false;
+
+  return {
+    switched: false,
+    verified: false,
+    method: 'not_found',
+    observedControls: lastObservedControls,
+  };
 }
 
 /**
