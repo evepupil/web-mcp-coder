@@ -6,8 +6,8 @@ import { parseToolArgs, readOptionalStringArg } from '../../helpers/args.js';
 import { formatRelativePath, isBinaryBuffer, mapFsError } from '../../helpers/fs-utils.js';
 import { type CodingMcpToolDescriptor, resolveToolSource } from '../../types.js';
 
-const DEFAULT_MAX_READ_BYTES = 200_000;
-const MAX_ALLOWED_READ_BYTES = 1_000_000;
+export const DEFAULT_MAX_CHARS = 65_536;
+export const HARD_MAX_CHARS = 262_144;
 const MAX_DISK_FILE_BYTES = 20 * 1024 * 1024;
 
 const READ_FILE_SCHEMA = {
@@ -19,9 +19,9 @@ const READ_FILE_SCHEMA = {
     .number()
     .int()
     .min(1)
-    .max(MAX_ALLOWED_READ_BYTES)
+    .max(HARD_MAX_CHARS)
     .optional()
-    .describe('最大返回字节数（默认 200000）'),
+    .describe('最大返回字节数（默认 65536，上限 262144）'),
 };
 
 export interface ReadFileResult {
@@ -31,6 +31,8 @@ export interface ReadFileResult {
   readonly endLine: number;
   readonly totalLines: number;
   readonly truncated: boolean;
+  readonly nextStartLine?: number;
+  readonly hint?: string;
   readonly content: string;
 }
 
@@ -150,10 +152,15 @@ export const readFileTool: CodingMcpToolDescriptor = {
         const totalLines = lines.length;
         const startLine = Math.min(args.startLine ?? 1, totalLines);
         const endLine = Math.min(args.endLine ?? totalLines, totalLines);
-        const maxBytes = args.maxBytes ?? DEFAULT_MAX_READ_BYTES;
+        const maxBytes = args.maxBytes ?? DEFAULT_MAX_CHARS;
 
         const sliced = sliceNumberedLines(lines, startLine, endLine, maxBytes);
         const returnedLines = Math.max(0, sliced.lastLine - startLine + 1);
+        const nextStartLine = sliced.truncated ? sliced.lastLine + 1 : undefined;
+        const hint =
+          sliced.truncated && nextStartLine !== undefined
+            ? `输出达 ${maxBytes}B 上限（停于第 ${sliced.lastLine}/${totalLines} 行），请用 startLine=${nextStartLine} 续读或改用 quick_outline/batch_search 定位`
+            : undefined;
 
         return {
           value: {
@@ -163,9 +170,11 @@ export const readFileTool: CodingMcpToolDescriptor = {
             endLine: sliced.lastLine,
             totalLines,
             truncated: sliced.truncated,
+            ...(nextStartLine !== undefined ? { nextStartLine } : {}),
+            ...(hint !== undefined ? { hint } : {}),
             content: sliced.content,
           },
-          resultSummary: `读取 ${returnedLines}/${totalLines} 行${sliced.truncated ? ' (已截断)' : ''}`,
+          resultSummary: `读取 ${returnedLines}/${totalLines} 行${sliced.truncated ? ' (已截断，建议分片)' : ''}`,
         };
       },
     );
