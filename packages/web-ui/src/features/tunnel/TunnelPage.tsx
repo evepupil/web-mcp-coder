@@ -6,6 +6,7 @@ import {
   type SkillStatusResponse,
   type SkillTargetId,
   type TunnelMode,
+  type TunnelProtocol,
 } from '@wmc/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -25,7 +26,13 @@ import {
 import { extractErrorMessage } from '../shared/format';
 import { AgentSkillCard } from './AgentSkillCard';
 import { PublicAuthCard } from './PublicAuthCard';
-import { TunnelConfigCard, getTunnelStateMeta } from './TunnelConfigCard';
+import {
+  TunnelConfigCard,
+  type TunnelConfigPatchPayload,
+  getTunnelProtocolLabel,
+  getTunnelStateMeta,
+  isTunnelActiveState,
+} from './TunnelConfigCard';
 
 export interface TunnelPageProps {
   readonly api: WebUiApiClient;
@@ -61,8 +68,38 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
   const [updatingAuthField, setUpdatingAuthField] = useState<string | null>(null);
   const [rotatingSecrets, setRotatingSecrets] = useState(false);
   const [installingSkill, setInstallingSkill] = useState(false);
+  const [appliedProtocol, setAppliedProtocol] = useState<TunnelProtocol | null>(null);
 
   const hasLoadedRef = useRef(false);
+  const appliedActiveRef = useRef(false);
+  const appliedStartedAtRef = useRef<string | null>(null);
+
+  const syncAppliedProtocol = useCallback(
+    (nextInfo: TunnelInfoResponse, forceLatchConfig = false) => {
+      const activeNow = isTunnelActiveState(nextInfo.status.state);
+      if (!activeNow) {
+        appliedActiveRef.current = false;
+        appliedStartedAtRef.current = null;
+        setAppliedProtocol(null);
+        return;
+      }
+
+      const startedAtChanged =
+        appliedStartedAtRef.current !== null &&
+        nextInfo.status.startedAt !== null &&
+        nextInfo.status.startedAt !== appliedStartedAtRef.current;
+
+      if (forceLatchConfig || !appliedActiveRef.current || startedAtChanged) {
+        setAppliedProtocol(nextInfo.config.protocol);
+      }
+
+      appliedActiveRef.current = true;
+      if (nextInfo.status.startedAt !== null) {
+        appliedStartedAtRef.current = nextInfo.status.startedAt;
+      }
+    },
+    [],
+  );
 
   const loadAll = useCallback(
     async (silent: boolean) => {
@@ -76,6 +113,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
           api.getSkillStatus().catch(() => null),
         ]);
         setTunnelInfo(nextTunnel);
+        syncAppliedProtocol(nextTunnel, false);
         setAuthInfo(nextAuth);
         if (nextSkill !== null) {
           setSkillStatus(nextSkill);
@@ -89,7 +127,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
         setInitialLoading(false);
       }
     },
-    [api, onTunnelChanged],
+    [api, onTunnelChanged, syncAppliedProtocol],
   );
 
   useEffect(() => {
@@ -97,17 +135,13 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
   }, [loadAll, refreshSignal]);
 
   const handleSaveTunnel = useCallback(
-    async (patch: {
-      readonly mode: TunnelMode;
-      readonly namedToken: string;
-      readonly publicHostname: string;
-      readonly autoStart: boolean;
-    }) => {
+    async (patch: TunnelConfigPatchPayload) => {
       setSavingTunnel(true);
       setTunnelActionError(null);
       try {
         const updated = await api.updateTunnel(patch);
         setTunnelInfo(updated);
+        syncAppliedProtocol(updated, false);
         onTunnelChanged?.(updated);
         showToast('隧道配置已保存', 'success');
       } catch (err) {
@@ -118,16 +152,20 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
         setSavingTunnel(false);
       }
     },
-    [api, onTunnelChanged, showToast],
+    [api, onTunnelChanged, showToast, syncAppliedProtocol],
   );
 
   const handleStartTunnel = useCallback(
-    async (mode: TunnelMode) => {
+    async (mode: TunnelMode, pendingPatch?: TunnelConfigPatchPayload) => {
       setTogglingTunnel(true);
       setTunnelActionError(null);
       try {
+        if (pendingPatch !== undefined) {
+          await api.updateTunnel(pendingPatch);
+        }
         const updated = await api.startTunnel(mode);
         setTunnelInfo(updated);
+        syncAppliedProtocol(updated, true);
         onTunnelChanged?.(updated);
         const refreshedAuth = await api.getAuth();
         setAuthInfo(refreshedAuth);
@@ -140,7 +178,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
         setTogglingTunnel(false);
       }
     },
-    [api, onTunnelChanged, showToast],
+    [api, onTunnelChanged, showToast, syncAppliedProtocol],
   );
 
   const handleStopTunnel = useCallback(async () => {
@@ -149,6 +187,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
     try {
       const updated = await api.stopTunnel();
       setTunnelInfo(updated);
+      syncAppliedProtocol(updated, false);
       onTunnelChanged?.(updated);
       const refreshedAuth = await api.getAuth();
       setAuthInfo(refreshedAuth);
@@ -160,7 +199,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
     } finally {
       setTogglingTunnel(false);
     }
-  }, [api, onTunnelChanged, showToast]);
+  }, [api, onTunnelChanged, showToast, syncAppliedProtocol]);
 
   const handleUpdateAuth = useCallback(
     async (patch: Partial<PublicAuthConfig>, fieldKey: string) => {
@@ -185,6 +224,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
       setAuthInfo(updated);
       const updatedTunnel = await api.getTunnel();
       setTunnelInfo(updatedTunnel);
+      syncAppliedProtocol(updatedTunnel, false);
       onTunnelChanged?.(updatedTunnel);
       showToast('全部公网密钥已轮换', 'success');
     } catch (err) {
@@ -192,7 +232,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
     } finally {
       setRotatingSecrets(false);
     }
-  }, [api, onTunnelChanged, showToast]);
+  }, [api, onTunnelChanged, showToast, syncAppliedProtocol]);
 
   const handleInstallSkill = useCallback(
     async (targets: readonly SkillTargetId[]) => {
@@ -224,6 +264,15 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
     const state = tunnelInfo?.status.state ?? 'stopped';
     const stateMeta = getTunnelStateMeta(state);
     const modeLabel = tunnelInfo?.config.mode === 'named' ? '固定域名' : '临时域名';
+    const configuredProtocol = tunnelInfo?.config.protocol ?? 'http2';
+    const tunnelActive = isTunnelActiveState(state);
+    const runningProtocol = tunnelActive
+      ? (appliedProtocol ?? configuredProtocol)
+      : configuredProtocol;
+    const protocolLabel =
+      tunnelActive && runningProtocol !== configuredProtocol
+        ? `${getTunnelProtocolLabel(runningProtocol)} (待重启→${getTunnelProtocolLabel(configuredProtocol)})`
+        : getTunnelProtocolLabel(runningProtocol);
 
     const authModeLabel = !authInfo
       ? '—'
@@ -263,7 +312,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
       {
         label: 'CF Tunnel',
         value: stateMeta.label,
-        subtext: modeLabel,
+        subtext: `${modeLabel} · ${protocolLabel}`,
         accent: tunnelAccent,
       },
       {
@@ -273,7 +322,7 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
         accent: authInfo && !authInfo.publicAuth.requireAuth ? 'warning' : 'default',
       },
     ];
-  }, [health, tunnelInfo, authInfo]);
+  }, [health, tunnelInfo, authInfo, appliedProtocol]);
 
   if (initialLoading && tunnelInfo === null) {
     return (
@@ -315,11 +364,12 @@ export function TunnelPage({ api, health, refreshSignal, onTunnelChanged }: Tunn
       {tunnelInfo !== null ? (
         <TunnelConfigCard
           info={tunnelInfo}
+          appliedProtocol={appliedProtocol}
           saving={savingTunnel}
           toggling={togglingTunnel}
           actionError={tunnelActionError}
           onSave={(patch) => void handleSaveTunnel(patch)}
-          onStart={(mode) => void handleStartTunnel(mode)}
+          onStart={(mode, pendingPatch) => void handleStartTunnel(mode, pendingPatch)}
           onStop={() => void handleStopTunnel()}
         />
       ) : null}

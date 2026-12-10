@@ -184,6 +184,43 @@ describe('tunnel output-parser', () => {
       expect(jsonWarning).toContain('http2');
     });
 
+    it('识别 HTTP/2 模式下 TUN / 透明代理导致的 TLS 握手失败、EOF、stream failure 与 GOAWAY 并提示切换 quic', () => {
+      const tlsHandshakeFailure = extractTunnelStartupWarning(
+        '2026-12-10T08:15:01Z ERR Unable to establish connection with Cloudflare edge error="remote error: tls: handshake failure" connIndex=0',
+      );
+      expect(tlsHandshakeFailure).toContain('HTTP/2');
+      expect(tlsHandshakeFailure).toContain('quic');
+
+      const unexpectedEof = extractTunnelStartupWarning(
+        '2026-12-10T08:15:02Z ERR Failed to create new http2 connection error="unexpected EOF" connIndex=1',
+      );
+      expect(unexpectedEof).toContain('quic');
+
+      const rawEdgeEof = extractTunnelStartupWarning(
+        '2026-12-10T08:15:02Z ERR Unable to establish connection with Cloudflare edge error="EOF" connIndex=0',
+      );
+      expect(rawEdgeEof).toContain('quic');
+
+      const streamFailure = extractTunnelStartupWarning(
+        '2026-12-10T08:15:03Z ERR Serve tunnel error error="accept stream listener encountered a failure serving" connIndex=0',
+      );
+      expect(streamFailure).toContain('quic');
+
+      const goawayWarning = extractTunnelStartupWarning(
+        '2026-12-10T08:15:04Z WRN Connection terminated error="http2: server sent GOAWAY and closed the connection; ErrCode=NO_ERROR"',
+      );
+      expect(goawayWarning).toContain('quic');
+
+      const jsonHttp2Warning = extractTunnelStartupWarning(
+        JSON.stringify({
+          level: 'error',
+          message: 'Serve tunnel error',
+          error: 'accept stream listener encountered a failure: unexpected EOF',
+        }),
+      );
+      expect(jsonHttp2Warning).toContain('quic');
+    });
+
     it('识别启动阶段通用建连失败与超时日志并忽略普通信息日志', () => {
       expect(
         extractTunnelStartupWarning(

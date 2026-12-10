@@ -28,6 +28,16 @@ const QUIC_DIAL_ERROR_PATTERN = /\bfailed\s+to\s+dial\s+(?:a\s+)?quic\s+connecti
 const QUIC_TIMEOUT_HINT_PATTERN =
   /\b(?:timeout|no\s+recent\s+network\s+activity|i\/o\s+timeout|handshake)\b/i;
 
+const HTTP2_TLS_OR_STREAM_FAILURE_PATTERNS: readonly RegExp[] = [
+  /\btls:\s*handshake\s+failure\b/i,
+  /\btls\s+handshake\s+(?:timeout|eof|error)\b/i,
+  /\bunexpected\s+eof\b/i,
+  /\b(?:tls|http2|edge|tunnel|connection|stream|handshake|dial)\b[^\r\n]*\beof\b|\beof\b[^\r\n]*\b(?:tls|http2|edge|tunnel|connection|stream|handshake)\b/i,
+  /\baccept\s+stream\s+listener\s+encountered\s+a\s+failure\b/i,
+  /\bhttp2:\s*(?:server\s+sent\s+goaway|client\s+connection\s+(?:lost|force\s+closed)|transport\b)/i,
+  /\bgoaway\b[^\r\n]*\bhttp2\b|\bhttp2\b[^\r\n]*\bgoaway\b/i,
+];
+
 const STARTUP_WARNING_PATTERNS: readonly RegExp[] = [
   /\bfailed\s+to\s+dial\b/i,
   /\bunable\s+to\s+establish\s+connection\b/i,
@@ -40,6 +50,9 @@ const STARTUP_WARNING_PATTERNS: readonly RegExp[] = [
 
 const QUIC_STARTUP_WARNING_MESSAGE =
   'QUIC (UDP) 建连超时，正在重试或等待降级；建议将隧道传输协议保持为 http2';
+
+const HTTP2_STARTUP_WARNING_MESSAGE =
+  'HTTP/2 (TLS) 边缘握手或流连接异常断开（常见于 TUN / 透明代理拦截），正在重试；建议尝试将隧道传输协议切换为 quic';
 
 function stripAnsi(input: string): string {
   if (!input.includes('\u001b')) {
@@ -102,12 +115,22 @@ function matchesStartupWarningPattern(text: string): boolean {
   return STARTUP_WARNING_PATTERNS.some((pattern) => pattern.test(text));
 }
 
+function matchesHttp2TlsOrStreamFailurePattern(text: string): boolean {
+  if (/\bquic\b/i.test(text)) {
+    return false;
+  }
+  return HTTP2_TLS_OR_STREAM_FAILURE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 function formatStartupWarningText(text: string): string | null {
   if (
     QUIC_DIAL_ERROR_PATTERN.test(text) ||
     (/\bquic\b/i.test(text) && QUIC_TIMEOUT_HINT_PATTERN.test(text))
   ) {
     return QUIC_STARTUP_WARNING_MESSAGE;
+  }
+  if (matchesHttp2TlsOrStreamFailurePattern(text)) {
+    return HTTP2_STARTUP_WARNING_MESSAGE;
   }
   if (!matchesStartupWarningPattern(text)) {
     return null;
