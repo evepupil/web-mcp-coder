@@ -23,6 +23,11 @@ export const SubagentModelPreferenceSchema = z.enum([
 
 export const SubagentSessionStatusSchema = z.enum(['idle', 'running', 'closed', 'error']);
 
+export const DEFAULT_SUBAGENT_WAIT_MANY_TIMEOUT_MS = 300_000;
+export const MAX_SUBAGENT_WAIT_TIMEOUT_MS = 600_000;
+export const DEFAULT_SUBAGENT_WAIT_POLL_INTERVAL_MS = 2_000;
+export const DEFAULT_SUBAGENT_WAIT_MAX_REPLY_CHARS = 1_500;
+
 export const SubagentProviderStatusSchema = z.object({
   id: z.string().min(1),
   displayName: z.string().min(1),
@@ -83,6 +88,7 @@ export const SubagentRunInputSchema = z.object({
   model: SubagentModelPreferenceSchema.optional(),
   pure: z.boolean().optional(),
   async: z.boolean().optional(),
+  wait: z.boolean().optional(),
   windowMode: SubagentWindowModeSchema.optional(),
 });
 
@@ -126,6 +132,10 @@ export const SubagentPollResultSchema = z.object({
   durationMs: z.number().nonnegative().nullable(),
   toolChanges: z.array(SubagentToolChangeSchema),
   lastActiveAt: z.string().min(1),
+  replyTruncated: z.boolean().optional(),
+  replyChars: z.number().int().nonnegative().optional(),
+  cumulativeReplyChars: z.number().int().nonnegative().optional(),
+  rolloverRecommended: z.boolean().optional(),
 });
 
 export const SubagentMessageRoleSchema = z.enum(['user', 'assistant']);
@@ -191,4 +201,44 @@ export const SubagentAttachResultSchema = z.object({
   session: SubagentSessionSchema,
   alreadyExisted: z.boolean(),
   inspection: SubagentInspectResultSchema.nullable(),
+});
+
+export const SubagentWaitManyInputSchema = z.object({
+  sessionIds: z.array(z.string().trim().min(1)).min(1),
+  timeoutMs: z.number().int().min(1).max(MAX_SUBAGENT_WAIT_TIMEOUT_MS).optional(),
+  pollIntervalMs: z.number().int().min(1).max(60_000).optional(),
+  maxReplyChars: z.number().int().min(0).max(200_000).optional(),
+});
+
+export const SubagentWaitManyItemSchema = z.object({
+  sessionId: z.string().min(1),
+  provider: z.string().min(1),
+  project: z.string().min(1),
+  mode: SubagentExecutionModeSchema,
+  model: SubagentModelPreferenceSchema,
+  pure: z.boolean().optional(),
+  status: SubagentSessionStatusSchema,
+  turnCount: z.number().int().nonnegative(),
+  durationMs: z.number().nonnegative().nullable(),
+  conversationUrl: z.string().nullable(),
+  progressText: z.string().nullable(),
+  reply: z.string().nullable(),
+  replyTruncated: z.boolean(),
+  replyChars: z.number().int().nonnegative(),
+  toolChangeCount: z.number().int().nonnegative(),
+  lastError: z.string().nullable(),
+  rolloverRecommended: z.boolean(),
+});
+
+export const SubagentWaitSessionItemSchema = SubagentWaitManyItemSchema;
+
+export const SubagentWaitManyResultSchema = z.object({
+  allCompleted: z.boolean(),
+  timedOut: z.boolean(),
+  elapsedMs: z.number().nonnegative(),
+  total: z.number().int().nonnegative(),
+  completedCount: z.number().int().nonnegative(),
+  runningCount: z.number().int().nonnegative(),
+  errorCount: z.number().int().nonnegative(),
+  sessions: z.array(SubagentWaitManyItemSchema),
 });

@@ -2,6 +2,10 @@ import { join } from 'node:path';
 import type { PluginRuntimeContext, PluginSessionFilter } from '@wmc/plugin-sdk';
 import {
   DEFAULT_SUBAGENT_CONFIG,
+  DEFAULT_SUBAGENT_WAIT_MANY_TIMEOUT_MS,
+  DEFAULT_SUBAGENT_WAIT_MAX_REPLY_CHARS,
+  DEFAULT_SUBAGENT_WAIT_POLL_INTERVAL_MS,
+  MAX_SUBAGENT_WAIT_TIMEOUT_MS,
   type SubagentAttachInput,
   type SubagentAttachResult,
   type SubagentConfig,
@@ -14,6 +18,10 @@ import {
   SubagentRunInputSchema,
   type SubagentRunResult,
   type SubagentSession,
+  type SubagentWaitManyInput,
+  SubagentWaitManyInputSchema,
+  type SubagentWaitManyItem,
+  type SubagentWaitManyResult,
   type SubagentWindowMode,
   WmcError,
 } from '@wmc/shared';
@@ -33,6 +41,64 @@ import {
   executeSubagentTurn,
   resolveOrCreateSession,
 } from './task-runner.js';
+
+export const ROLLOVER_TURN_THRESHOLD = 30;
+export const ROLLOVER_CUMULATIVE_CHARS_THRESHOLD = 300_000;
+export const DEFAULT_POLL_MAX_REPLY_CHARS = 16_384;
+export const LIST_REPLY_PREVIEW_MAX_CHARS = 200;
+export const DEFAULT_LIST_SESSIONS_LIMIT = 10;
+export const MAX_LIST_SESSIONS_LIMIT = 200;
+
+export function truncateWaitReply(
+  reply: string | null,
+  maxReplyChars: number,
+): {
+  readonly reply: string | null;
+  readonly replyTruncated: boolean;
+  readonly replyChars: number;
+} {
+  if (reply === null) {
+    return { reply: null, replyTruncated: false, replyChars: 0 };
+  }
+  const replyChars = reply.length;
+  if (maxReplyChars <= 0 || replyChars <= maxReplyChars) {
+    return { reply, replyTruncated: false, replyChars };
+  }
+  if (maxReplyChars === 1) {
+    return { reply: '…', replyTruncated: true, replyChars };
+  }
+  return {
+    reply: `${reply.slice(0, maxReplyChars - 1)}…`,
+    replyTruncated: true,
+    replyChars,
+  };
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export interface CompactSubagentSessionListResponse {
+  readonly sessions: CompactSubagentSessionItem[];
+  readonly totalCount: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly hasMore: boolean;
+}
+
+export interface CompactSubagentSessionItem extends SubagentSession {
+  readonly lastReplyPreview: string | null;
+  readonly replyChars: number;
+  readonly cumulativeReplyChars: number;
+  readonly rolloverRecommended: boolean;
+}
+
+export interface CompactSubagentPollResult extends SubagentPollResult {
+  readonly replyTruncated: boolean;
+  readonly replyChars: number;
+  readonly cumulativeReplyChars: number;
+  readonly rolloverRecommended: boolean;
+}
 
 export interface SubagentServiceOptions {
   readonly ctx: PluginRuntimeContext;
@@ -70,6 +136,7 @@ export class SubagentService {
   private readonly loginStatusCache = new Map<string, ProviderLoginCacheEntry>();
   private readonly completedTurnMeta = new Map<string, CompletedTurnMeta>();
   private readonly runningTurnStartMs = new Map<string, number>();
+  private readonly cumulativeReplyChars = new Map<string, number>();
 
   public constructor(options: SubagentServiceOptions) {
     this.ctx = options.ctx;
@@ -166,7 +233,10 @@ export class SubagentService {
     };
   }
 
-  public async runTask(rawInput: SubagentRunInput): Promise<SubagentRunResult> {
+  public async runTask(
+    rawInput: SubagentRunInput,
+    options?: { readonly waitTimeoutMs?: number | undefined },
+  ): Promise<SubagentRunResult> {
     const parsed = SubagentRunInputSchema.safeParse(rawInput);
     if (!parsed.success) {
       throw new WmcError(
@@ -187,6 +257,7 @@ export class SubagentService {
     const config = await this.getConfig();
     const browser = await this.requireBrowser(config);
     const windowMode: SubagentWindowMode = input.windowMode ?? config.windowMode;
+    const waitRequested = input.wait === true;
     const { session, provider, mode, model, pure } = await resolveOrCreateSession({
       ctx: this.ctx,
       input,
@@ -195,14 +266,15 @@ export class SubagentService {
       onSessionsChanged: () => this.broadcastSessions(),
     });
 
-    // task（Work 沙箱）模式默认走异步派发防超时阻塞；chat 模式默认同步等待，均可由 input.async 显式覆盖
-    const asyncMode = input.async ?? mode === 'task';
+    // task（Work 沙箱）模式默认走异步派发防超时阻塞；chat 模式默认同步等待，均可由 input.async 显式覆盖；
+    // 显式 wait=true 时阻塞等至完成返回（上限 600_000ms）。
+    const asyncMode = waitRequested ? true : (input.async ?? mode === 'task');
 
     if (!asyncMode) {
       this.runningTurnStartMs.set(session.sessionId, performance.now());
       try {
         return await this.taskQueue.enqueue(session.sessionId, async () => {
-          return await executeSubagentTurn({
+          const result = await executeSubagentTurn({
             ctx: this.ctx,
             browserPool: this.browserPool,
             sessionId: session.sessionId,
@@ -224,13 +296,15 @@ export class SubagentService {
             },
             onSessionsChanged: () => this.broadcastSessions(),
           });
+          this.addCumulativeReplyChars(session.sessionId, result.reply.length);
+          return result;
         });
       } finally {
         this.runningTurnStartMs.delete(session.sessionId);
       }
     }
 
-    if (this.taskQueue.isSessionBusy(session.sessionId)) {
+    if (!waitRequested && this.taskQueue.isSessionBusy(session.sessionId)) {
       throw new WmcError(
         'SUBAGENT_BUSY',
         `会话 "${session.sessionId}" 正在执行任务，请先调用 subagent_poll 等待完成或新建会话。`,
@@ -289,6 +363,7 @@ export class SubagentService {
 
     backgroundExecution.then(
       (completed) => {
+        this.addCumulativeReplyChars(session.sessionId, completed.reply.length);
         if (!settledSubmitted) {
           settledSubmitted = true;
           resolveSubmitted?.({ conversationUrl: completed.conversationUrl });
@@ -301,6 +376,50 @@ export class SubagentService {
         }
       },
     );
+
+    if (waitRequested) {
+      submittedPromise.catch(() => undefined);
+      const waitCapMs = Math.min(
+        Math.max(1, options?.waitTimeoutMs ?? MAX_SUBAGENT_WAIT_TIMEOUT_MS),
+        MAX_SUBAGENT_WAIT_TIMEOUT_MS,
+      );
+      let timerId: ReturnType<typeof setTimeout> | undefined;
+      const outcome = await Promise.race([
+        backgroundExecution.then((completed) => ({ kind: 'done' as const, completed })),
+        new Promise<{ readonly kind: 'timeout' }>((resolve) => {
+          timerId = setTimeout(() => resolve({ kind: 'timeout' }), waitCapMs);
+        }),
+      ]).finally(() => {
+        if (timerId !== undefined) {
+          clearTimeout(timerId);
+        }
+      });
+
+      if (outcome.kind === 'done') {
+        return {
+          ...outcome.completed,
+          async: false,
+        };
+      }
+
+      backgroundExecution.catch(() => undefined);
+      const latest = await this.ctx.sessions.get(session.sessionId);
+      return {
+        sessionId: session.sessionId,
+        provider: provider.id,
+        project: project.alias,
+        mode,
+        model,
+        pure,
+        status: latest?.status ?? 'running',
+        async: true,
+        reply: latest?.lastReply ?? '',
+        progressText: latest?.progressText ?? '已达单次阻塞等待上限（600s），任务仍在后台继续运行…',
+        conversationUrl: latest?.conversationUrl ?? null,
+        durationMs: Math.max(0, Math.round(performance.now() - dispatchStart)),
+        toolChanges: [],
+      };
+    }
 
     const submitted = await submittedPromise;
     return {
@@ -317,6 +436,135 @@ export class SubagentService {
       conversationUrl: submitted.conversationUrl,
       durationMs: Math.max(0, Math.round(performance.now() - dispatchStart)),
       toolChanges: [],
+    };
+  }
+
+  public async waitManySessions(
+    rawInput: SubagentWaitManyInput,
+    options?: { readonly sleepFn?: ((ms: number) => Promise<void>) | undefined },
+  ): Promise<SubagentWaitManyResult> {
+    return await this.waitMany(rawInput, options);
+  }
+
+  public async waitMany(
+    rawInput: SubagentWaitManyInput,
+    options?: { readonly sleepFn?: ((ms: number) => Promise<void>) | undefined },
+  ): Promise<SubagentWaitManyResult> {
+    const clampedInput =
+      typeof rawInput.timeoutMs === 'number' && rawInput.timeoutMs > MAX_SUBAGENT_WAIT_TIMEOUT_MS
+        ? { ...rawInput, timeoutMs: MAX_SUBAGENT_WAIT_TIMEOUT_MS }
+        : rawInput;
+    const parsed = SubagentWaitManyInputSchema.safeParse(clampedInput);
+    if (!parsed.success) {
+      throw new WmcError(
+        'INVALID_ARGUMENT',
+        `subagent_wait_many 参数无效: ${formatZodIssues(parsed.error.issues)}`,
+      );
+    }
+
+    const input = parsed.data;
+    const uniqueIds = [
+      ...new Set(input.sessionIds.map((id) => id.trim()).filter((id) => id.length > 0)),
+    ];
+    if (uniqueIds.length === 0) {
+      throw new WmcError('INVALID_ARGUMENT', 'sessionIds 不能为空。');
+    }
+
+    const timeoutMs = Math.min(
+      Math.max(1, input.timeoutMs ?? DEFAULT_SUBAGENT_WAIT_MANY_TIMEOUT_MS),
+      MAX_SUBAGENT_WAIT_TIMEOUT_MS,
+    );
+    const pollIntervalMs = Math.max(
+      1,
+      input.pollIntervalMs ?? DEFAULT_SUBAGENT_WAIT_POLL_INTERVAL_MS,
+    );
+    const maxReplyChars = input.maxReplyChars ?? DEFAULT_SUBAGENT_WAIT_MAX_REPLY_CHARS;
+    const sleepFn = options?.sleepFn ?? defaultSleep;
+
+    const startPerf = performance.now();
+    const deadlinePerf = startPerf + timeoutMs;
+    const snapshots = new Map<string, SubagentPollResult>();
+
+    while (true) {
+      const pendingIds = uniqueIds.filter((id) => {
+        const snap = snapshots.get(id);
+        return snap === undefined || snap.status === 'running';
+      });
+      if (pendingIds.length > 0) {
+        const results = await Promise.all(pendingIds.map((id) => this.pollSession(id)));
+        for (const res of results) {
+          snapshots.set(res.sessionId, res);
+        }
+      }
+
+      const stillRunning = uniqueIds.some((id) => snapshots.get(id)?.status === 'running');
+      if (!stillRunning) {
+        break;
+      }
+
+      const remainingMs = deadlinePerf - performance.now();
+      if (remainingMs <= 0) {
+        break;
+      }
+      await sleepFn(Math.min(pollIntervalMs, Math.ceil(remainingMs)));
+    }
+
+    const items: SubagentWaitManyItem[] = uniqueIds.map((id) => {
+      const snap = snapshots.get(id);
+      if (snap === undefined) {
+        throw new WmcError('INTERNAL_ERROR', `未能读取会话 "${id}" 的轮询快照。`);
+      }
+      const truncated = truncateWaitReply(snap.reply, maxReplyChars);
+      const tracked = this.cumulativeReplyChars.get(snap.sessionId) ?? 0;
+      const cumulativeChars = Math.max(tracked, truncated.replyChars);
+      const rolloverRecommended =
+        snap.turnCount >= ROLLOVER_TURN_THRESHOLD ||
+        cumulativeChars >= ROLLOVER_CUMULATIVE_CHARS_THRESHOLD;
+      return {
+        sessionId: snap.sessionId,
+        provider: snap.provider,
+        project: snap.project,
+        mode: snap.mode,
+        model: snap.model,
+        ...(snap.pure !== undefined ? { pure: snap.pure } : {}),
+        status: snap.status,
+        turnCount: snap.turnCount,
+        durationMs: snap.durationMs,
+        conversationUrl: snap.conversationUrl,
+        progressText: snap.progressText,
+        reply: truncated.reply,
+        replyTruncated: truncated.replyTruncated,
+        replyChars: truncated.replyChars,
+        toolChangeCount: snap.toolChanges.length,
+        lastError: snap.lastError,
+        rolloverRecommended,
+      };
+    });
+
+    let completedCount = 0;
+    let runningCount = 0;
+    let errorCount = 0;
+    for (const item of items) {
+      if (item.status === 'running') {
+        runningCount += 1;
+      } else {
+        completedCount += 1;
+      }
+      if (item.status === 'error') {
+        errorCount += 1;
+      }
+    }
+
+    const allCompleted = runningCount === 0;
+    return {
+      allCompleted,
+      timedOut: !allCompleted,
+      elapsedMs: Math.max(0, Math.round(performance.now() - startPerf)),
+      total: items.length,
+      completedCount,
+      runningCount,
+      errorCount,
+      sessions: items,
     };
   }
 
@@ -387,11 +635,129 @@ export class SubagentService {
     return await inspectSubagentSession(this.createInspectDeps(config), rawInput);
   }
 
+  public getRolloverMeta(session: Pick<SubagentSession, 'sessionId' | 'turnCount' | 'lastReply'>): {
+    readonly cumulativeReplyChars: number;
+    readonly rolloverRecommended: boolean;
+  } {
+    const tracked = this.cumulativeReplyChars.get(session.sessionId) ?? 0;
+    const baseline = Math.max(tracked, session.lastReply?.length ?? 0);
+    const rolloverRecommended =
+      session.turnCount >= ROLLOVER_TURN_THRESHOLD ||
+      baseline >= ROLLOVER_CUMULATIVE_CHARS_THRESHOLD;
+    return {
+      cumulativeReplyChars: baseline,
+      rolloverRecommended,
+    };
+  }
+
+  public formatCompactSessionList(
+    sessions: readonly SubagentSession[],
+    options?: {
+      readonly compact?: boolean | undefined;
+      readonly includeReply?: boolean | undefined;
+    },
+  ): CompactSubagentSessionItem[] {
+    const includeFullReply = options?.includeReply === true || options?.compact === false;
+    return sessions.map((session) => {
+      const rawReply = session.lastReply;
+      const replyChars = rawReply?.length ?? 0;
+      const preview =
+        rawReply === null
+          ? null
+          : rawReply.length <= LIST_REPLY_PREVIEW_MAX_CHARS
+            ? rawReply
+            : `${rawReply.slice(0, LIST_REPLY_PREVIEW_MAX_CHARS - 1)}…`;
+      const meta = this.getRolloverMeta(session);
+      return {
+        ...session,
+        lastReply: includeFullReply ? rawReply : null,
+        lastReplyPreview: preview,
+        replyChars,
+        cumulativeReplyChars: meta.cumulativeReplyChars,
+        rolloverRecommended: meta.rolloverRecommended,
+      };
+    });
+  }
+
+  public formatCompactSessionListPage(
+    sessions: readonly SubagentSession[],
+    options?: {
+      readonly compact?: boolean | undefined;
+      readonly includeReply?: boolean | undefined;
+      readonly limit?: number | undefined;
+      readonly offset?: number | undefined;
+    },
+  ): CompactSubagentSessionListResponse {
+    const rawLimit = options?.limit ?? DEFAULT_LIST_SESSIONS_LIMIT;
+    const effectiveLimit =
+      rawLimit <= 0 ? MAX_LIST_SESSIONS_LIMIT : Math.min(rawLimit, MAX_LIST_SESSIONS_LIMIT);
+    const offset = Math.max(0, options?.offset ?? 0);
+    const totalCount = sessions.length;
+    const sliced = sessions.slice(offset, offset + effectiveLimit);
+    return {
+      sessions: this.formatCompactSessionList(sliced, {
+        compact: options?.compact,
+        includeReply: options?.includeReply,
+      }),
+      totalCount,
+      limit: effectiveLimit,
+      offset,
+      hasMore: offset + sliced.length < totalCount,
+    };
+  }
+
+  public formatCompactPollResult(
+    pollResult: SubagentPollResult,
+    options?: { readonly maxReplyChars?: number | undefined },
+  ): CompactSubagentPollResult {
+    const maxReplyChars = options?.maxReplyChars ?? DEFAULT_POLL_MAX_REPLY_CHARS;
+    const rawReply = pollResult.reply;
+    const replyChars = rawReply?.length ?? 0;
+    const tracked = this.cumulativeReplyChars.get(pollResult.sessionId) ?? 0;
+    const cumulativeReplyChars = Math.max(tracked, replyChars);
+    const rolloverRecommended =
+      pollResult.turnCount >= ROLLOVER_TURN_THRESHOLD ||
+      cumulativeReplyChars >= ROLLOVER_CUMULATIVE_CHARS_THRESHOLD;
+
+    if (rawReply === null || maxReplyChars <= 0 || rawReply.length <= maxReplyChars) {
+      return {
+        ...pollResult,
+        replyTruncated: false,
+        replyChars,
+        cumulativeReplyChars,
+        rolloverRecommended,
+      };
+    }
+
+    const clipped = `${rawReply.slice(0, maxReplyChars)}\n...[已按 ${maxReplyChars} 字符上限截断，原文共 ${replyChars} 字符]`;
+    return {
+      ...pollResult,
+      reply: clipped,
+      replyTruncated: true,
+      replyChars,
+      cumulativeReplyChars,
+      rolloverRecommended,
+    };
+  }
+
+  private addCumulativeReplyChars(sessionId: string, delta: number): void {
+    if (delta <= 0) {
+      return;
+    }
+    this.cumulativeReplyChars.set(
+      sessionId,
+      (this.cumulativeReplyChars.get(sessionId) ?? 0) + delta,
+    );
+  }
+
   public async listSessions(filter?: PluginSessionFilter): Promise<SubagentSession[]> {
     return await this.ctx.sessions.list(filter);
   }
 
-  public async closeSession(sessionId: string): Promise<SubagentSession> {
+  public async closeSession(
+    sessionId: string,
+    options?: { readonly force?: boolean | undefined },
+  ): Promise<SubagentSession> {
     const trimmedId = sessionId.trim();
     if (trimmedId.length === 0) {
       throw new WmcError('INVALID_ARGUMENT', 'sessionId 不能为空。');
@@ -401,12 +767,13 @@ export class SubagentService {
     if (existing === null) {
       throw new WmcError('INVALID_ARGUMENT', `未找到会话 "${trimmedId}"。`);
     }
-    if (this.taskQueue.isSessionBusy(trimmedId)) {
+    if (this.taskQueue.isSessionBusy(trimmedId) && options?.force !== true) {
       throw new WmcError('SUBAGENT_BUSY', `会话 "${trimmedId}" 正在执行任务，无法关闭。`);
     }
 
     await this.browserPool.closeSessionPage(existing.provider, trimmedId);
     this.completedTurnMeta.delete(trimmedId);
+    this.cumulativeReplyChars.delete(trimmedId);
     this.runningTurnStartMs.delete(trimmedId);
     const updated = await this.ctx.sessions.update(trimmedId, {
       status: 'closed',

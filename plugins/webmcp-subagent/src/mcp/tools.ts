@@ -1,5 +1,9 @@
 import type { PluginMcpToolDefinition, PluginSessionFilter } from '@wmc/plugin-sdk';
 import {
+  DEFAULT_SUBAGENT_WAIT_MANY_TIMEOUT_MS,
+  DEFAULT_SUBAGENT_WAIT_MAX_REPLY_CHARS,
+  DEFAULT_SUBAGENT_WAIT_POLL_INTERVAL_MS,
+  MAX_SUBAGENT_WAIT_TIMEOUT_MS,
   ProjectAliasSchema,
   SubagentAttachInputSchema,
   SubagentExecutionModeSchema,
@@ -7,12 +11,18 @@ import {
   SubagentModelPreferenceSchema,
   SubagentRunInputSchema,
   SubagentSessionStatusSchema,
+  SubagentWaitManyInputSchema,
   SubagentWindowModeSchema,
   WmcError,
 } from '@wmc/shared';
 import { z } from 'zod';
 import { formatZodIssues } from '../sessions/helpers.js';
-import type { SubagentService } from '../sessions/subagent-service.js';
+import {
+  DEFAULT_LIST_SESSIONS_LIMIT,
+  DEFAULT_POLL_MAX_REPLY_CHARS,
+  MAX_LIST_SESSIONS_LIMIT,
+  type SubagentService,
+} from '../sessions/subagent-service.js';
 
 const SUBAGENT_RUN_SHAPE = {
   project: ProjectAliasSchema.describe('目标项目别名（需已在 Web MCP Coder 中注册并启用）'),
@@ -41,9 +51,45 @@ const SUBAGENT_RUN_SHAPE = {
     .describe(
       '是否异步非阻塞派发（默认 chat 为 false，task 为 true）；异步返回后用 subagent_poll 查进度与结果',
     ),
+  wait: z
+    .boolean()
+    .optional()
+    .describe('显式设为 true 时阻塞等待至任务完成返回（上限 600000ms），不传保持默认 async 行为'),
   windowMode: SubagentWindowModeSchema.optional().describe(
     '覆盖本次任务的浏览器窗口模式（headless / headed）',
   ),
+} satisfies z.ZodRawShape;
+
+const SUBAGENT_WAIT_MANY_SHAPE = {
+  sessionIds: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .describe('待并发等待脱离 running 状态的子代理会话 ID 列表'),
+  timeoutMs: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_SUBAGENT_WAIT_TIMEOUT_MS)
+    .optional()
+    .describe(
+      `最大等待毫秒数（默认 ${DEFAULT_SUBAGENT_WAIT_MANY_TIMEOUT_MS}，上限 ${MAX_SUBAGENT_WAIT_TIMEOUT_MS}）`,
+    ),
+  pollIntervalMs: z
+    .number()
+    .int()
+    .min(1)
+    .max(60_000)
+    .optional()
+    .describe(`本地静默轮询间隔毫秒数（默认 ${DEFAULT_SUBAGENT_WAIT_POLL_INTERVAL_MS}）`),
+  maxReplyChars: z
+    .number()
+    .int()
+    .min(0)
+    .max(200_000)
+    .optional()
+    .describe(
+      `单会话返回 reply 截断上限字符数（默认 ${DEFAULT_SUBAGENT_WAIT_MAX_REPLY_CHARS}，传 0 不截断）`,
+    ),
 } satisfies z.ZodRawShape;
 
 const SUBAGENT_POLL_SHAPE = {
@@ -54,6 +100,13 @@ const SUBAGENT_POLL_SHAPE = {
     .describe(
       '是否主动只读打开网页同步最新运行状态与结果（默认 false 读本地缓存；追踪接管进来的网页运行中任务时建议设为 true）',
     ),
+  maxReplyChars: z
+    .number()
+    .int()
+    .min(0)
+    .max(200_000)
+    .optional()
+    .describe(`返回 reply 最大字符数（默认 ${DEFAULT_POLL_MAX_REPLY_CHARS}，传 0 不截断）`),
   windowMode: SubagentWindowModeSchema.optional().describe(
     '当 live=true 时覆盖本次探测的浏览器窗口模式（headless / headed）',
   ),
@@ -131,10 +184,31 @@ const SUBAGENT_LIST_SESSIONS_SHAPE = {
   status: SubagentSessionStatusSchema.optional().describe(
     '按会话状态筛选（idle / running / closed / error）',
   ),
+  compact: z
+    .boolean()
+    .optional()
+    .describe(
+      '紧凑模式（默认 true）：仅返回 <=200 字预览、长度与换页建议；设为 false 返回完整 lastReply',
+    ),
+  includeReply: z
+    .boolean()
+    .optional()
+    .describe('是否返回完整 lastReply（默认 false，等价于 compact=false）'),
+  limit: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_LIST_SESSIONS_LIMIT)
+    .optional()
+    .describe(
+      `分页条数上限（默认 ${DEFAULT_LIST_SESSIONS_LIMIT}，传 0 返回全部上限 ${MAX_LIST_SESSIONS_LIMIT}）`,
+    ),
+  offset: z.number().int().min(0).optional().describe('分页起始偏移（默认 0）'),
 } satisfies z.ZodRawShape;
 
 const SUBAGENT_CLOSE_SESSION_SHAPE = {
   sessionId: z.string().min(1).describe('待关闭的子代理会话 ID'),
+  force: z.boolean().optional().describe('是否强制关闭仍在运行中的卡滞会话，默认 false'),
 } satisfies z.ZodRawShape;
 
 const SUBAGENT_PROVIDER_STATUS_SHAPE = {
@@ -158,19 +232,30 @@ function parseOrThrow<T>(schema: z.ZodType<T>, raw: Record<string, unknown>, lab
 }
 
 /**
- * 声明挂载到本地主控 MCP（Internal 17880）的 7 个子代理调度与接管工具，严禁暴露到公网远端编程端口。
+ * 声明挂载到本地主控 MCP（Internal 17880）的 8 个子代理调度与接管工具，严禁暴露到公网远端编程端口。
  */
 export function createSubagentMcpTools(service: SubagentService): PluginMcpToolDefinition[] {
   return [
     {
       name: 'subagent_run',
       description:
-        '向网页 AI 子代理（如 Gemini Web）派发项目编程任务；支持 chat（对话）与 task（自带云端沙箱虚拟机的长耗时任务，默认异步派发）双模式，传入已有 sessionId 可复用原对话上下文。',
+        '向网页 AI 子代理（如 Gemini Web）派发项目编程任务；支持 chat（对话）与 task（自带云端沙箱虚拟机的长耗时任务，默认异步派发，可设 wait=true 阻塞等待）双模式，传入已有 sessionId 可复用原对话上下文。',
       target: 'local',
       inputSchema: SUBAGENT_RUN_SHAPE,
       async handler(args) {
         const parsed = parseOrThrow(SubagentRunInputSchema, args, 'subagent_run');
         return await service.runTask(parsed);
+      },
+    },
+    {
+      name: 'subagent_wait_many',
+      description:
+        '在服务端静默并发轮询多个子代理 sessionId 直至全部脱离 running 状态后一次性返回紧凑汇总结果（默认单会话截断 1500 字，最大等待 600 秒）。',
+      target: 'local',
+      inputSchema: SUBAGENT_WAIT_MANY_SHAPE,
+      async handler(args) {
+        const parsed = parseOrThrow(SubagentWaitManyInputSchema, args, 'subagent_wait_many');
+        return await service.waitMany(parsed);
       },
     },
     {
@@ -198,20 +283,24 @@ export function createSubagentMcpTools(service: SubagentService): PluginMcpToolD
     {
       name: 'subagent_poll',
       description:
-        '查询指定 sessionId 子代理任务的实时执行进度（running 时的步骤提示）或已完成后的完整回复与本机工具改动摘要；传入 live=true 可主动只读打开网页拉取外部运行中任务的最新进度。',
+        '查询指定 sessionId 子代理任务的实时执行进度（running 时的步骤提示）或已完成后的回复（默认 16KB 上限截断）与本机工具改动摘要；传入 live=true 可主动只读打开网页拉取外部运行中任务的最新进度。',
       target: 'local',
       inputSchema: SUBAGENT_POLL_SHAPE,
       async handler(args) {
         const parsed = parseOrThrow(PollSessionArgsSchema, args, 'subagent_poll');
-        return await service.pollSession(parsed.sessionId, {
+        const pollResult = await service.pollSession(parsed.sessionId, {
           live: parsed.live,
           windowMode: parsed.windowMode,
+        });
+        return service.formatCompactPollResult(pollResult, {
+          maxReplyChars: parsed.maxReplyChars,
         });
       },
     },
     {
       name: 'subagent_list_sessions',
-      description: '列出已保存的网页子代理会话（支持按项目、Provider 或状态筛选）。',
+      description:
+        '分页列出已保存的网页子代理会话（支持按项目、Provider 或状态筛选，默认返回 <=200 字回复预览与会话换页建议）。',
       target: 'local',
       inputSchema: SUBAGENT_LIST_SESSIONS_SHAPE,
       async handler(args) {
@@ -227,17 +316,23 @@ export function createSubagentMcpTools(service: SubagentService): PluginMcpToolD
           filter.status = parsed.status;
         }
         const sessions = await service.listSessions(filter);
-        return { sessions };
+        return service.formatCompactSessionListPage(sessions, {
+          compact: parsed.compact,
+          includeReply: parsed.includeReply,
+          limit: parsed.limit,
+          offset: parsed.offset,
+        });
       },
     },
     {
       name: 'subagent_close_session',
-      description: '关闭指定 sessionId 的网页子代理标签页并将该会话标记为已关闭。',
+      description:
+        '关闭指定 sessionId 的网页子代理标签页并将该会话标记为已关闭（支持 force=true 强制恢复卡滞会话）。',
       target: 'local',
       inputSchema: SUBAGENT_CLOSE_SESSION_SHAPE,
       async handler(args) {
         const parsed = parseOrThrow(CloseSessionArgsSchema, args, 'subagent_close_session');
-        const session = await service.closeSession(parsed.sessionId);
+        const session = await service.closeSession(parsed.sessionId, { force: parsed.force });
         return { session };
       },
     },

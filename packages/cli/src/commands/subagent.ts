@@ -48,8 +48,13 @@ interface SubagentRunOptions {
   readonly pure?: boolean | undefined;
   readonly async?: boolean | undefined;
   readonly sync?: boolean | undefined;
+  readonly wait?: boolean | undefined;
   readonly headed?: boolean | undefined;
   readonly headless?: boolean | undefined;
+}
+
+interface SubagentCloseOptions {
+  readonly force?: boolean | undefined;
 }
 
 interface SubagentPollOptions {
@@ -85,6 +90,9 @@ interface SubagentSessionsOptions {
   readonly project?: string | undefined;
   readonly provider?: string | undefined;
   readonly status?: string | undefined;
+  readonly limit?: string | undefined;
+  readonly offset?: string | undefined;
+  readonly compact?: boolean | undefined;
 }
 
 function parseExecutionMode(raw: string | undefined): SubagentExecutionMode | undefined {
@@ -164,14 +172,15 @@ export function registerSubagentCommand(program: Command): void {
     .option('--no-pure', '关闭纯净模式，恢复注入远程编程 MCP 约束指令头')
     .option('--async', '提交后立即返回 sessionId，配合 wmc subagent poll 查询结果')
     .option('--sync', '强制同步等待任务执行完成后返回')
+    .option('--wait', '阻塞等待本次任务执行完成后返回（上限 600s）')
     .option('--headed', '本次任务以有头浏览器窗口运行')
     .option('--headless', '本次任务以无头静默模式运行')
     .action(async (options: SubagentRunOptions, command: Command) => {
       if (options.headed === true && options.headless === true) {
         throw new WmcError('INVALID_ARGUMENT', '--headed 与 --headless 不能同时指定');
       }
-      if (options.async === true && options.sync === true) {
-        throw new WmcError('INVALID_ARGUMENT', '--async 与 --sync 不能同时指定');
+      if (options.async === true && (options.sync === true || options.wait === true)) {
+        throw new WmcError('INVALID_ARGUMENT', '--async 不能与 --sync / --wait 同时指定');
       }
 
       const windowMode: SubagentWindowMode | undefined =
@@ -201,6 +210,9 @@ export function registerSubagentCommand(program: Command): void {
         payload.async = true;
       } else if (options.sync === true) {
         payload.async = false;
+      }
+      if (options.wait === true) {
+        payload.wait = true;
       }
       if (windowMode !== undefined) {
         payload.windowMode = windowMode;
@@ -399,6 +411,10 @@ export function registerSubagentCommand(program: Command): void {
     .option('--project <alias>', '按项目别名筛选')
     .option('-p, --provider <id>', '按 Provider 筛选')
     .option('--status <status>', '按会话状态筛选（idle | running | closed | error）')
+    .option('--limit <n>', '分页条数上限（1-200）')
+    .option('--offset <n>', '分页起始偏移（>=0）')
+    .option('--compact', '紧凑预览模式（仅返回 <=200 字预览）')
+    .option('--no-compact', '关闭紧凑模式，返回完整 lastReply')
     .action(async (options: SubagentSessionsOptions, command: Command) => {
       const payload: Record<string, unknown> = {};
       if (options.project !== undefined && options.project.trim().length > 0) {
@@ -409,6 +425,16 @@ export function registerSubagentCommand(program: Command): void {
       }
       if (options.status !== undefined && options.status.trim().length > 0) {
         payload.status = options.status.trim();
+      }
+      if (options.limit !== undefined) {
+        payload.limit = parsePositiveIntOption(options.limit, '--limit', { min: 0, max: 200 });
+      }
+      if (options.offset !== undefined) {
+        payload.offset = parsePositiveIntOption(options.offset, '--offset', { min: 0 });
+      }
+      const explicitCompact = readExplicitBooleanOption(command, 'compact');
+      if (explicitCompact !== undefined) {
+        payload.compact = explicitCompact;
       }
 
       const asJson = isJsonOutput(command);
@@ -425,12 +451,19 @@ export function registerSubagentCommand(program: Command): void {
   subagent
     .command('close <sessionId>')
     .description('关闭并清理指定子代理会话')
-    .action(async (sessionId: string, _options: unknown, command: Command) => {
+    .option('--force', '强制关闭仍在运行中的卡滞会话')
+    .action(async (sessionId: string, options: SubagentCloseOptions, command: Command) => {
       const asJson = isJsonOutput(command);
       const { client } = await connectDaemon();
-      const result = await client.invokePluginAction<unknown>(SUBAGENT_PLUGIN_ID, 'close_session', {
-        sessionId,
-      });
+      const payload: Record<string, unknown> = { sessionId };
+      if (options.force === true) {
+        payload.force = true;
+      }
+      const result = await client.invokePluginAction<unknown>(
+        SUBAGENT_PLUGIN_ID,
+        'close_session',
+        payload,
+      );
 
       printJsonOrText(result, asJson, () => `已关闭子代理会话: ${sessionId}`);
     });

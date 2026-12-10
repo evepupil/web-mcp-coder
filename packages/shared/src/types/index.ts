@@ -55,6 +55,9 @@ import type {
   SubagentSessionSchema,
   SubagentSessionStatusSchema,
   SubagentToolChangeSchema,
+  SubagentWaitManyInputSchema,
+  SubagentWaitManyItemSchema,
+  SubagentWaitManyResultSchema,
   SubagentWindowModeSchema,
   ToolCallStatusSchema,
   ToolSourceSchema,
@@ -109,6 +112,10 @@ export type SubagentAttachInput = z.infer<typeof SubagentAttachInputSchema>;
 export type SubagentAttachResult = z.infer<typeof SubagentAttachResultSchema>;
 export type SubagentInspectInput = z.infer<typeof SubagentInspectInputSchema>;
 export type SubagentInspectResult = z.infer<typeof SubagentInspectResultSchema>;
+export type SubagentWaitManyInput = z.infer<typeof SubagentWaitManyInputSchema>;
+export type SubagentWaitManyItem = z.infer<typeof SubagentWaitManyItemSchema>;
+export type SubagentWaitSessionItem = SubagentWaitManyItem;
+export type SubagentWaitManyResult = z.infer<typeof SubagentWaitManyResultSchema>;
 
 export type PluginPanelMetricTone = z.infer<typeof PluginPanelMetricToneSchema>;
 export type PluginPanelMetric = z.infer<typeof PluginPanelMetricSchema>;

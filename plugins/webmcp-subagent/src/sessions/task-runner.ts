@@ -275,6 +275,25 @@ export async function executeSubagentTurn(
     });
     const toolChanges = extractToolChangesFromLogs(windowLogs);
 
+    const currentAfterTurn = await ctx.sessions.get(sessionId);
+    if (currentAfterTurn?.status === 'closed') {
+      return {
+        sessionId,
+        provider: provider.id,
+        project: project.alias,
+        mode,
+        model,
+        pure,
+        status: 'closed',
+        async: false,
+        reply: replyResult.reply,
+        progressText: null,
+        conversationUrl: finalConversationUrl,
+        durationMs,
+        toolChanges,
+      };
+    }
+
     await ctx.sessions.update(sessionId, {
       conversationUrl: finalConversationUrl,
       status: 'idle',
@@ -331,13 +350,16 @@ export async function executeSubagentTurn(
       params.onLoginStateObserved(provider.id, false, endIso);
     }
 
-    await ctx.sessions.update(sessionId, {
-      status: 'error',
-      lastActiveAt: endIso,
-      lastError: errorMessage,
-      progressText: null,
-    });
-    await params.onSessionsChanged();
+    const currentOnError = await ctx.sessions.get(sessionId);
+    if (currentOnError?.status !== 'closed') {
+      await ctx.sessions.update(sessionId, {
+        status: 'error',
+        lastActiveAt: endIso,
+        lastError: errorMessage,
+        progressText: null,
+      });
+      await params.onSessionsChanged();
+    }
 
     await ctx
       .recordActivityLog({
