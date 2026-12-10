@@ -6,6 +6,8 @@ import {
 } from '@wmc/shared';
 import type { Page } from 'playwright-core';
 
+export type SubagentThinkingLevel = 'low' | 'medium' | 'high';
+
 export interface PromptProgressUpdate {
   readonly conversationUrl?: string | null | undefined;
   readonly progressText?: string | null | undefined;
@@ -16,6 +18,7 @@ export interface SubmitPromptParams {
   readonly prompt: string;
   readonly mode: SubagentExecutionMode;
   readonly model: SubagentModelPreference;
+  readonly thinkingLevel?: SubagentThinkingLevel | undefined;
   readonly isNewSession: boolean;
 }
 
@@ -23,6 +26,7 @@ export interface SubmittedPromptHandle {
   readonly conversationUrl: string | null;
   readonly baselineCount: number;
   readonly baselineText: string;
+  readonly isNewSession: boolean;
 }
 
 export interface AwaitReplyParams {
@@ -38,6 +42,7 @@ export interface SendPromptParams {
   readonly timeoutMs: number;
   readonly mode?: SubagentExecutionMode | undefined;
   readonly model?: SubagentModelPreference | undefined;
+  readonly thinkingLevel?: SubagentThinkingLevel | undefined;
   readonly isNewSession?: boolean | undefined;
   readonly onProgress?: ((update: PromptProgressUpdate) => void) | undefined;
 }

@@ -57,6 +57,11 @@ export const GEMINI_STOP_GENERATING_SELECTORS: readonly string[] = [
   '.stop-icon',
 ];
 
+export const GEMINI_MODEL_RESPONSE_CONTAINER_SELECTORS: readonly string[] = [
+  'model-response',
+  '[data-message-author-role="model"]',
+];
+
 export const GEMINI_RESPONSE_BLOCK_SELECTORS: readonly string[] = [
   'model-response message-content .markdown',
   'model-response .model-response-text',
@@ -121,10 +126,50 @@ export const GEMINI_MODEL_OPTION_LABELS: Readonly<
   Record<'auto' | 'hydrogen' | 'neon' | 'carbon', readonly string[]>
 > = {
   auto: ['自动', 'Auto'],
-  hydrogen: ['4 Hydrogen', 'Hydrogen'],
-  neon: ['4 Neon', 'Neon'],
-  carbon: ['4 Carbon', 'Carbon'],
+  hydrogen: ['4 Hydrogen', 'Hydrogen', '4 氢', '氢'],
+  neon: ['4 Neon', 'Neon', '4 霓虹灯', '霓虹灯', '霓虹'],
+  carbon: ['4 Carbon', 'Carbon', '4个碳', '碳'],
 };
+
+export const GEMINI_MODEL_OPTION_MODE_IDS: Readonly<
+  Record<'auto' | 'hydrogen' | 'neon' | 'carbon', string>
+> = {
+  auto: '1d44b34bcaa1c04d',
+  hydrogen: '56fdd199312815e2',
+  neon: '797f3d0293f288ad',
+  carbon: '95a4c0abcba24364',
+};
+
+export const GEMINI_MODEL_MENU_CONTAINER_SELECTORS: readonly string[] = [
+  'bard-mode-switcher [role="menuitemradio"]',
+  'gem-menu [role="menuitemradio"]',
+  '.cdk-overlay-container [role="menuitemradio"]',
+  '.cdk-overlay-container [role="menuitem"]',
+];
+
+export const GEMINI_THINKING_LEVEL_TRIGGER_SELECTORS: readonly string[] = [
+  'gem-menu-item[value="thinking_level"]',
+  'bard-mode-switcher [role="menuitem"]:has-text("思维水平")',
+  'bard-mode-switcher [role="menuitem"]:has-text("Thinking")',
+];
+
+export const GEMINI_THINKING_LEVEL_LABELS: Readonly<
+  Record<'low' | 'medium' | 'high', readonly string[]>
+> = {
+  low: ['低', 'Low'],
+  medium: ['中等', 'Medium'],
+  high: ['高', 'High'],
+};
+
+export const GEMINI_PERIODIC_PICKER_LIST_VIEW_SELECTOR =
+  'compact-periodic-picker button.list-view-btn';
+
+export const GEMINI_PERIODIC_PICKER_TILE_SELECTOR = 'compact-periodic-picker button.compact-tile';
+
+export const GEMINI_POPOVER_SHIELD_SELECTOR = '.popover-click-shield';
+
+export const GEMINI_OVERLAY_BACKDROP_SELECTOR =
+  '.cdk-overlay-backdrop.cdk-overlay-backdrop-showing';
 
 // 任务模式与深度思考过程中的实时步骤展示节点
 export const GEMINI_PROGRESS_STEP_SELECTORS: readonly string[] = [
@@ -132,12 +177,11 @@ export const GEMINI_PROGRESS_STEP_SELECTORS: readonly string[] = [
   'thinking-overlay',
 ];
 
-// 正在生成或执行云端任务时的活跃忙碌指示器（不包含完成后常驻的折叠步骤面板）
+// 正在生成或执行云端任务时的活跃忙碌指示器（不包含完成后常驻的折叠步骤面板与 thinking-overlay）
 export const GEMINI_ACTIVE_BUSY_SELECTORS: readonly string[] = [
   'model-response [aria-busy="true"]',
   'spark-thinking-steps mat-progress-bar',
   'spark-thinking-steps mat-progress-spinner',
-  'thinking-overlay',
 ];
 
 // 对话标题与用户提问正文提取选择器（供只读查看与会话接管使用）
@@ -161,12 +205,16 @@ export const GEMINI_DIALOG_CONFIRM_SUBSTRINGS: readonly string[] = [
   '允许运行',
   '确认运行',
   '始终允许',
+  '允许一次',
   '仅允许一次',
   '允许',
   '批准',
   '确认',
   '继续',
   '同意',
+  'always allow',
+  'allow always',
+  'allow once',
   'allow',
   'approve',
   'run',
@@ -181,6 +229,7 @@ export const GEMINI_INLINE_CONFIRM_EXACT_LABELS: readonly string[] = [
   '允许运行',
   '确认运行',
   '始终允许',
+  '允许一次',
   '仅允许一次',
   '允许',
   '允许访问',
@@ -191,8 +240,9 @@ export const GEMINI_INLINE_CONFIRM_EXACT_LABELS: readonly string[] = [
   '开始执行',
   '确认计划',
   '继续执行',
-  'allow once',
+  'always allow',
   'allow always',
+  'allow once',
   'allow',
   'approve',
   'run tool',

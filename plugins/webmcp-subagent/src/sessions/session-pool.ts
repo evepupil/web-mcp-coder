@@ -9,6 +9,7 @@ export interface IdleEvictionTrackerOptions {
   readonly now?: (() => number) | undefined;
   readonly checkIntervalMs?: number | undefined;
   readonly onEvict: (key: string) => Promise<void> | void;
+  readonly onSweepIdlePages?: ((referenceNowMs: number) => Promise<void> | void) | undefined;
 }
 
 interface MutableIdleEntry {
@@ -85,6 +86,9 @@ export class IdleEvictionTracker {
   private readonly now: () => number;
   private readonly checkIntervalMs: number;
   private readonly onEvict: (key: string) => Promise<void> | void;
+  private readonly onSweepIdlePages?:
+    | ((referenceNowMs: number) => Promise<void> | void)
+    | undefined;
   private readonly entries = new Map<string, MutableIdleEntry>();
   private readonly evictingKeys = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -94,6 +98,7 @@ export class IdleEvictionTracker {
     this.now = options.now ?? (() => Date.now());
     this.checkIntervalMs = Math.max(100, options.checkIntervalMs ?? DEFAULT_CHECK_INTERVAL_MS);
     this.onEvict = options.onEvict;
+    this.onSweepIdlePages = options.onSweepIdlePages;
   }
 
   public setIdleTimeoutMs(timeoutMs: number): void {
@@ -203,12 +208,23 @@ export class IdleEvictionTracker {
     return evicted;
   }
 
+  public async sweep(referenceNowMs = this.now()): Promise<string[]> {
+    if (this.onSweepIdlePages !== undefined) {
+      await this.onSweepIdlePages(referenceNowMs);
+    }
+    return await this.evictExpired(referenceNowMs);
+  }
+
+  public async runMaintenanceTick(referenceNowMs = this.now()): Promise<string[]> {
+    return await this.sweep(referenceNowMs);
+  }
+
   public start(): void {
     if (this.timer !== null) {
       return;
     }
     this.timer = setInterval(() => {
-      void this.evictExpired().catch(() => undefined);
+      void this.sweep().catch(() => undefined);
     }, this.checkIntervalMs);
     this.timer.unref();
   }

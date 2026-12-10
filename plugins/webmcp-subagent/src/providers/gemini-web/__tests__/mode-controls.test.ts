@@ -6,8 +6,16 @@ import {
   didModePairFlipToTarget,
   isModeControlStateActive,
   matchExecutionModeLabel,
+  selectModelPreference,
 } from '../mode-controls.js';
 import { GeminiWebProvider } from '../provider.js';
+import {
+  GEMINI_MODEL_MENU_BUTTON_SELECTORS,
+  GEMINI_MODEL_OPTION_MODE_IDS,
+  GEMINI_PERIODIC_PICKER_LIST_VIEW_SELECTOR,
+  GEMINI_PERIODIC_PICKER_TILE_SELECTOR,
+  GEMINI_THINKING_LEVEL_TRIGGER_SELECTORS,
+} from '../selectors.js';
 
 function createPairSnapshot(overrides?: {
   readonly targetActive?: boolean;
@@ -146,5 +154,247 @@ describe('GeminiWebProvider.submitPrompt strict task mode guard', () => {
     ).rejects.toThrow(WmcError);
 
     expect(fillSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('selectModelPreference data-mode-id 抗译文切换、<compact-periodic-picker> 与 thinkingLevel 闭环', () => {
+  it('当按钮文本被翻译污染时优先以 data-mode-id 选中目标模型并悬停应用 thinkingLevel', async () => {
+    const carbonId = GEMINI_MODEL_OPTION_MODE_IDS.carbon;
+    let menuOpen = false;
+    let selectedModel = 'Hydrogen';
+    let selectedThinking = 'Medium';
+    let submenuOpen = false;
+
+    const carbonOptionClick = vi.fn(async () => {
+      selectedModel = 'Carbon';
+      menuOpen = false;
+    });
+    const thinkingTriggerHover = vi.fn(async () => {
+      submenuOpen = true;
+    });
+    const highChoiceClick = vi.fn(async () => {
+      selectedThinking = 'High';
+      submenuOpen = false;
+      menuOpen = false;
+    });
+
+    const emptyLoc = {
+      isVisible: async () => false,
+      isDisabled: async () => false,
+      getAttribute: async () => null,
+      innerText: async () => '',
+      click: async () => undefined,
+      hover: async () => undefined,
+      count: async () => 0,
+      first: () => emptyLoc,
+      nth: () => emptyLoc,
+    };
+
+    const menuBtnLoc = {
+      ...emptyLoc,
+      isVisible: async () => true,
+      isDisabled: async () => false,
+      // innerText 被翻译成无关词，但 aria-label 保留真实状态
+      innerText: async () => '碳酸盐',
+      getAttribute: async (attr: string) => {
+        if (attr === 'aria-label') {
+          return `Open mode picker, currently ${selectedModel} ${selectedThinking}`;
+        }
+        if (attr === 'aria-expanded') {
+          return menuOpen ? 'true' : 'false';
+        }
+        return null;
+      },
+      click: async () => {
+        menuOpen = !menuOpen;
+      },
+      first: () => menuBtnLoc,
+    };
+
+    const mockPage = {
+      waitForTimeout: vi.fn(async () => undefined),
+      keyboard: {
+        press: vi.fn(async (key: string) => {
+          if (key === 'Escape') {
+            menuOpen = false;
+            submenuOpen = false;
+          }
+        }),
+      },
+      mouse: { move: vi.fn(async () => undefined) },
+      locator: (selector: string) => {
+        if (selector === GEMINI_MODEL_MENU_BUTTON_SELECTORS[0]) {
+          return menuBtnLoc;
+        }
+        if (
+          selector.includes('[role="menuitemradio"]') &&
+          selector.includes(':not([data-mode-id])')
+        ) {
+          const highChoice = {
+            ...emptyLoc,
+            isVisible: async () => menuOpen && submenuOpen,
+            innerText: async () => 'High\nMaximum reasoning depth',
+            getAttribute: async (attr: string) =>
+              attr === 'aria-checked' ? (selectedThinking === 'High' ? 'true' : 'false') : null,
+            click: highChoiceClick,
+          };
+          return {
+            ...emptyLoc,
+            count: async () => (menuOpen && submenuOpen ? 1 : 0),
+            nth: () => highChoice,
+          };
+        }
+        if (selector.includes('bard-mode-switcher [role="menuitemradio"]')) {
+          return {
+            ...emptyLoc,
+            first: () => ({
+              ...emptyLoc,
+              isVisible: async () => menuOpen,
+            }),
+          };
+        }
+        if (selector === `[data-mode-id="${carbonId}"]`) {
+          const opt = {
+            ...emptyLoc,
+            isVisible: async () => menuOpen,
+            getAttribute: async (attr: string) =>
+              attr === 'aria-checked' ? (selectedModel === 'Carbon' ? 'true' : 'false') : null,
+            click: carbonOptionClick,
+          };
+          return { ...opt, first: () => opt };
+        }
+        if (
+          selector.includes(`[data-mode-id="${carbonId}"]`) &&
+          selector.includes('bard-mode-option')
+        ) {
+          const opt = {
+            ...emptyLoc,
+            isVisible: async () => menuOpen,
+            getAttribute: async (attr: string) =>
+              attr === 'aria-checked' ? (selectedModel === 'Carbon' ? 'true' : 'false') : null,
+          };
+          return { ...opt, first: () => opt };
+        }
+        if (selector === GEMINI_THINKING_LEVEL_TRIGGER_SELECTORS[0]) {
+          const trig = {
+            ...emptyLoc,
+            isVisible: async () => menuOpen,
+            hover: thinkingTriggerHover,
+          };
+          return { ...trig, first: () => trig };
+        }
+        return emptyLoc;
+      },
+    } as unknown as Page;
+
+    const ok = await selectModelPreference(mockPage, 'carbon', 'high');
+    expect(ok).toBe(true);
+    expect(carbonOptionClick).toHaveBeenCalledTimes(1);
+    expect(thinkingTriggerHover).toHaveBeenCalledTimes(1);
+    expect(highChoiceClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('遇到新版 <compact-periodic-picker> 视图时自动点击 .list-view-button 切回列表并以 data-mode-id 选中模型', async () => {
+    const neonId = GEMINI_MODEL_OPTION_MODE_IDS.neon;
+    let menuOpen = false;
+    let inListView = false;
+    let selectedModel = 'Hydrogen';
+
+    const switchToListViewClick = vi.fn(async () => {
+      inListView = true;
+    });
+    const neonOptionClick = vi.fn(async () => {
+      selectedModel = 'Neon';
+      menuOpen = false;
+    });
+
+    const emptyLoc = {
+      isVisible: async () => false,
+      isDisabled: async () => false,
+      getAttribute: async () => null,
+      innerText: async () => '',
+      click: async () => undefined,
+      hover: async () => undefined,
+      count: async () => 0,
+      first: () => emptyLoc,
+      nth: () => emptyLoc,
+    };
+
+    const menuBtnLoc = {
+      ...emptyLoc,
+      isVisible: async () => true,
+      innerText: async () => selectedModel,
+      getAttribute: async (attr: string) => {
+        if (attr === 'aria-label') {
+          return `Open mode picker, currently ${selectedModel}`;
+        }
+        if (attr === 'aria-expanded') {
+          return menuOpen ? 'true' : 'false';
+        }
+        return null;
+      },
+      click: async () => {
+        menuOpen = !menuOpen;
+      },
+      first: () => menuBtnLoc,
+    };
+
+    const mockPage = {
+      waitForTimeout: vi.fn(async () => undefined),
+      keyboard: {
+        press: vi.fn(async () => {
+          menuOpen = false;
+        }),
+      },
+      mouse: { move: vi.fn(async () => undefined) },
+      locator: (selector: string) => {
+        if (selector === GEMINI_MODEL_MENU_BUTTON_SELECTORS[0]) {
+          return menuBtnLoc;
+        }
+        if (selector.includes('bard-mode-switcher [role="menuitemradio"]')) {
+          return {
+            ...emptyLoc,
+            first: () => ({
+              ...emptyLoc,
+              isVisible: async () => menuOpen && inListView,
+            }),
+          };
+        }
+        if (
+          selector.includes(GEMINI_PERIODIC_PICKER_LIST_VIEW_SELECTOR) &&
+          selector.includes(GEMINI_PERIODIC_PICKER_TILE_SELECTOR)
+        ) {
+          return {
+            ...emptyLoc,
+            first: () => ({
+              ...emptyLoc,
+              isVisible: async () => menuOpen && !inListView,
+            }),
+          };
+        }
+        if (selector === GEMINI_PERIODIC_PICKER_LIST_VIEW_SELECTOR) {
+          const btn = {
+            ...emptyLoc,
+            isVisible: async () => menuOpen && !inListView,
+            click: switchToListViewClick,
+          };
+          return { ...btn, first: () => btn };
+        }
+        if (selector === `[data-mode-id="${neonId}"]`) {
+          const opt = {
+            ...emptyLoc,
+            isVisible: async () => menuOpen && inListView,
+            click: neonOptionClick,
+          };
+          return { ...opt, first: () => opt };
+        }
+        return emptyLoc;
+      },
+    } as unknown as Page;
+
+    const ok = await selectModelPreference(mockPage, 'neon');
+    expect(ok).toBe(true);
+    expect(switchToListViewClick).toHaveBeenCalledTimes(1);
+    expect(neonOptionClick).toHaveBeenCalledTimes(1);
   });
 });

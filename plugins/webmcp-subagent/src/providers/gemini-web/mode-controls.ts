@@ -1,11 +1,20 @@
 import type { SubagentExecutionMode, SubagentModelPreference } from '@wmc/shared';
 import type { Page } from 'playwright-core';
+import { waitForOverlayHidden } from './dom-actions.js';
 import {
   GEMINI_EXECUTION_MODE_LABELS,
   GEMINI_MODEL_MENU_BUTTON_SELECTORS,
+  GEMINI_MODEL_MENU_CONTAINER_SELECTORS,
   GEMINI_MODEL_OPTION_LABELS,
+  GEMINI_MODEL_OPTION_MODE_IDS,
   GEMINI_MODE_SWITCH_EXCLUDED_CLOSEST,
+  GEMINI_OVERLAY_BACKDROP_SELECTOR,
+  GEMINI_PERIODIC_PICKER_LIST_VIEW_SELECTOR,
+  GEMINI_PERIODIC_PICKER_TILE_SELECTOR,
+  GEMINI_POPOVER_SHIELD_SELECTOR,
   GEMINI_PROGRESS_STEP_SELECTORS,
+  GEMINI_THINKING_LEVEL_LABELS,
+  GEMINI_THINKING_LEVEL_TRIGGER_SELECTORS,
 } from './selectors.js';
 
 const MAX_PROGRESS_TEXT_LENGTH = 180;
@@ -510,13 +519,293 @@ export async function selectExecutionMode(
   };
 }
 
+const ALL_KNOWN_MODEL_TOKENS: readonly string[] = Object.values(GEMINI_MODEL_OPTION_LABELS)
+  .flat()
+  .map((label) =>
+    label
+      .replace(/^4\s*个?/u, '')
+      .trim()
+      .toLowerCase(),
+  )
+  .filter((token) => token.length > 0);
+
+function containsLabelToken(haystackLower: string, labels: readonly string[]): boolean {
+  return labels.some((label) => {
+    const token = label
+      .replace(/^4\s*个?/u, '')
+      .trim()
+      .toLowerCase();
+    return token.length > 0 && haystackLower.includes(token);
+  });
+}
+
+/**
+ * 若存在阻塞鼠标点击的 CDK 浮层遮罩，通过 Escape 清理并等待遮罩退场，防止拦截后续输入框点击。
+ */
+export async function dismissOverlayBackdrop(page: Page, timeoutMs = 2_000): Promise<void> {
+  const backdrop = page.locator(GEMINI_OVERLAY_BACKDROP_SELECTOR).first();
+  const visible = await backdrop.isVisible().catch(() => false);
+  if (!visible) {
+    return;
+  }
+
+  await page.keyboard.press('Escape').catch(() => undefined);
+  await waitForOverlayHidden(page, Math.min(timeoutMs, 300));
+}
+
+export function buildModelOptionCandidateSelectors(
+  labels: readonly string[],
+  modeId?: string,
+): string[] {
+  const selectors: string[] = [];
+  if (modeId) {
+    selectors.push(`[data-mode-id="${modeId}"]`, `[data-test-id="bard-mode-option-${modeId}"]`);
+  }
+  for (const label of labels) {
+    for (const container of GEMINI_MODEL_MENU_CONTAINER_SELECTORS) {
+      selectors.push(`${container}:has-text("${label}")`);
+    }
+    selectors.push(`.cdk-overlay-container >> text=${label}`);
+  }
+  return selectors;
+}
+
+export function matchesModelButtonIndicator(
+  buttonText: string,
+  ariaLabel: string,
+  targetLabels: readonly string[],
+  thinkingLevel?: 'low' | 'medium' | 'high',
+): boolean {
+  const labelLower = ariaLabel.trim().toLowerCase();
+  const labelHasAnyKnownModel =
+    labelLower.length > 0 && ALL_KNOWN_MODEL_TOKENS.some((token) => labelLower.includes(token));
+
+  const modelMatched = labelHasAnyKnownModel
+    ? containsLabelToken(labelLower, targetLabels)
+    : containsLabelToken(buttonText.trim().toLowerCase(), targetLabels);
+
+  if (!modelMatched) {
+    return false;
+  }
+  if (thinkingLevel === undefined) {
+    return true;
+  }
+  const thinkingLabels = GEMINI_THINKING_LEVEL_LABELS[thinkingLevel].map((l) => l.toLowerCase());
+  const combined = `${labelLower}\n${buttonText.trim().toLowerCase()}`;
+  return thinkingLabels.some((lbl) => combined.includes(lbl));
+}
+
+async function readButtonIndicators(
+  menuButton: ReturnType<Page['locator']>,
+): Promise<{ text: string; ariaLabel: string; expanded: boolean }> {
+  const [text, ariaLabel, expandedAttr] = await Promise.all([
+    menuButton.innerText().catch(() => ''),
+    menuButton.getAttribute('aria-label').catch(() => null),
+    menuButton.getAttribute('aria-expanded').catch(() => null),
+  ]);
+  return {
+    text: text.trim(),
+    ariaLabel: (ariaLabel ?? '').trim(),
+    expanded: expandedAttr === 'true',
+  };
+}
+
+async function isListMenuVisible(page: Page): Promise<boolean> {
+  return page
+    .locator(
+      'bard-mode-switcher [role="menuitemradio"], gem-menu [role="menuitemradio"], .cdk-overlay-container [role="menuitemradio"]',
+    )
+    .first()
+    .isVisible()
+    .catch(() => false);
+}
+
+async function isPeriodicPickerVisible(page: Page): Promise<boolean> {
+  return page
+    .locator(
+      `${GEMINI_PERIODIC_PICKER_LIST_VIEW_SELECTOR}, ${GEMINI_PERIODIC_PICKER_TILE_SELECTOR}`,
+    )
+    .first()
+    .isVisible()
+    .catch(() => false);
+}
+
+async function isMenuOptionsVisible(page: Page): Promise<boolean> {
+  return (await isListMenuVisible(page)) || (await isPeriodicPickerVisible(page));
+}
+
+async function waitForMenuClosed(
+  page: Page,
+  menuButton: ReturnType<Page['locator']>,
+  timeoutMs = 700,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const expanded = await menuButton.getAttribute('aria-expanded').catch(() => null);
+    const optionsVisible = await isMenuOptionsVisible(page);
+    if (expanded !== 'true' && !optionsVisible) {
+      await waitForOverlayHidden(page, 200);
+      return;
+    }
+    await page.waitForTimeout(50);
+  }
+  await waitForOverlayHidden(page, 250);
+}
+
+async function closeModelPickerMenu(
+  page: Page,
+  menuButton: ReturnType<Page['locator']>,
+): Promise<void> {
+  const expanded = await menuButton.getAttribute('aria-expanded').catch(() => null);
+  const optionsVisible = await isMenuOptionsVisible(page);
+  if (expanded === 'true' || optionsVisible) {
+    await page.keyboard.press('Escape').catch(() => undefined);
+    await waitForMenuClosed(page, menuButton, 500);
+  }
+
+  const stillExpanded =
+    (await menuButton.getAttribute('aria-expanded').catch(() => null)) === 'true';
+  if (stillExpanded || (await isMenuOptionsVisible(page))) {
+    const shield = page.locator(GEMINI_POPOVER_SHIELD_SELECTOR).first();
+    if (await shield.isVisible().catch(() => false)) {
+      await shield.click({ force: true, timeout: 1_000 }).catch(() => undefined);
+    } else {
+      await page.keyboard.press('Escape').catch(() => undefined);
+    }
+    await waitForMenuClosed(page, menuButton, 500);
+  }
+
+  await page.mouse.move(8, 8).catch(() => undefined);
+}
+
+async function ensureListViewIfPeriodicPicker(page: Page, timeoutMs = 1_200): Promise<boolean> {
+  if (await isListMenuVisible(page)) {
+    return true;
+  }
+  if (!(await isPeriodicPickerVisible(page))) {
+    return false;
+  }
+  const listBtn = page.locator(GEMINI_PERIODIC_PICKER_LIST_VIEW_SELECTOR).first();
+  if (!(await listBtn.isVisible().catch(() => false))) {
+    return false;
+  }
+  const clicked = await listBtn
+    .click({ timeout: 2_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!clicked) {
+    return false;
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await isListMenuVisible(page)) {
+      return true;
+    }
+    await page.waitForTimeout(50);
+  }
+  return false;
+}
+
+async function openModelPickerMenu(
+  page: Page,
+  menuButton: ReturnType<Page['locator']>,
+  timeoutMs = 1_600,
+): Promise<boolean> {
+  const initialExpanded = await menuButton.getAttribute('aria-expanded').catch(() => null);
+  if (initialExpanded === 'true' && (await isMenuOptionsVisible(page))) {
+    await ensureListViewIfPeriodicPicker(page);
+    return isMenuOptionsVisible(page);
+  }
+  if (initialExpanded === 'true') {
+    await closeModelPickerMenu(page, menuButton);
+  }
+  const clicked = await menuButton
+    .click({ timeout: 3_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!clicked) {
+    return false;
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await isListMenuVisible(page)) {
+      return true;
+    }
+    if (await isPeriodicPickerVisible(page)) {
+      await ensureListViewIfPeriodicPicker(page);
+      return isMenuOptionsVisible(page);
+    }
+    await page.waitForTimeout(50);
+  }
+  await closeModelPickerMenu(page, menuButton);
+  return false;
+}
+
+async function applyThinkingLevelInOpenMenu(
+  page: Page,
+  menuButton: ReturnType<Page['locator']>,
+  thinkingLevel: 'low' | 'medium' | 'high',
+): Promise<boolean> {
+  let trigger: ReturnType<Page['locator']> | null = null;
+  for (const selector of GEMINI_THINKING_LEVEL_TRIGGER_SELECTORS) {
+    const candidate = page.locator(selector).first();
+    if (await candidate.isVisible().catch(() => false)) {
+      trigger = candidate;
+      break;
+    }
+  }
+  if (trigger === null) {
+    return true;
+  }
+
+  await trigger.hover({ timeout: 2_000 }).catch(() => undefined);
+  const wantLabels = GEMINI_THINKING_LEVEL_LABELS[thinkingLevel].map((l) => l.toLowerCase());
+  const submenuDeadline = Date.now() + 1_200;
+  while (Date.now() < submenuDeadline) {
+    const choices = page.locator(
+      'gem-menu-item[role="menuitemradio"]:not([data-mode-id]), .cdk-overlay-container [role="menuitemradio"]:not([data-mode-id])',
+    );
+    const count = await choices.count().catch(() => 0);
+    for (let i = 0; i < count; i++) {
+      const choice = choices.nth(i);
+      if (!(await choice.isVisible().catch(() => false))) {
+        continue;
+      }
+      const rawText = ((await choice.innerText().catch(() => '')) ?? '').trim();
+      const firstLine = (rawText.split(/\r?\n/u)[0] ?? '').trim().toLowerCase();
+      if (wantLabels.some((lbl) => firstLine === lbl || rawText.toLowerCase().startsWith(lbl))) {
+        const alreadyChecked =
+          (await choice.getAttribute('aria-checked').catch(() => null)) === 'true';
+        if (!alreadyChecked) {
+          await choice.click({ timeout: 2_500 }).catch(() => undefined);
+          await waitForMenuClosed(page, menuButton, 900);
+        }
+        return true;
+      }
+    }
+    await page.waitForTimeout(60);
+  }
+  return false;
+}
+
+async function isModeOptionCheckedInOpenMenu(page: Page, modeId: string): Promise<boolean> {
+  const checked = await page
+    .locator(`[data-mode-id="${modeId}"], [data-test-id="bard-mode-option-${modeId}"]`)
+    .first()
+    .getAttribute('aria-checked')
+    .catch(() => null);
+  return checked === 'true';
+}
+
 /**
  * 当调用方显式指定模型偏好（非 default）时，尝试在模式菜单中切换到目标模型；
- * 若当前模式（如任务模式）锁定默认模型，则优雅关闭菜单并沿用页面默认模型。
+ * 支持 data-mode-id / aria-label 优先校验与新版 compact-periodic-picker 双视图自动切换，
+ * 并在对话模式可用时悬停应用 thinkingLevel。
  */
 export async function selectModelPreference(
   page: Page,
   model: SubagentModelPreference,
+  thinkingLevel?: 'low' | 'medium' | 'high',
 ): Promise<boolean> {
   if (model === 'default') {
     return false;
@@ -534,44 +823,94 @@ export async function selectModelPreference(
     return false;
   }
 
+  const isLocked =
+    (await menuButton.isDisabled().catch(() => false)) ||
+    (await menuButton.getAttribute('aria-disabled').catch(() => null)) === 'true';
+  if (isLocked) {
+    return false;
+  }
+
   const targetLabels = GEMINI_MODEL_OPTION_LABELS[model];
-  const currentText = (await menuButton.innerText().catch(() => '')).trim();
+  const targetModeId = GEMINI_MODEL_OPTION_MODE_IDS[model];
+  const initialIndicators = await readButtonIndicators(menuButton);
+  const modelAlreadySelected = matchesModelButtonIndicator(
+    initialIndicators.text,
+    initialIndicators.ariaLabel,
+    targetLabels,
+  );
   if (
-    targetLabels.some((label) =>
-      currentText.toLowerCase().includes(label.replace(/^4\s+/u, '').toLowerCase()),
+    matchesModelButtonIndicator(
+      initialIndicators.text,
+      initialIndicators.ariaLabel,
+      targetLabels,
+      thinkingLevel,
     )
   ) {
     return true;
   }
 
-  const opened = await menuButton
-    .click({ timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!opened) {
+  if (!(await openModelPickerMenu(page, menuButton))) {
     return false;
   }
-  await page.waitForTimeout(450);
 
-  for (const label of targetLabels) {
-    const option = page.locator(`.cdk-overlay-container >> text=${label}`).first();
-    const visible = await option.isVisible().catch(() => false);
-    if (!visible) {
-      continue;
+  let confirmed = modelAlreadySelected;
+  if (!modelAlreadySelected) {
+    const optionSelectors = [
+      ...buildModelOptionCandidateSelectors(targetLabels, targetModeId),
+      ...(model !== 'auto' ? [`${GEMINI_PERIODIC_PICKER_TILE_SELECTOR}[data-orb="${model}"]`] : []),
+    ];
+    const menuDeadline = Date.now() + 1_800;
+    let clickedOption = false;
+    while (Date.now() < menuDeadline && !clickedOption) {
+      for (const selector of optionSelectors) {
+        const option = page.locator(selector).first();
+        if (!(await option.isVisible().catch(() => false))) {
+          continue;
+        }
+        clickedOption = await option
+          .click({ timeout: 3_000 })
+          .then(() => true)
+          .catch(() => false);
+        if (clickedOption) {
+          break;
+        }
+      }
+      if (!clickedOption) {
+        await page.waitForTimeout(60);
+      }
     }
-    const clicked = await option
-      .click({ timeout: 3_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (clicked) {
-      await page.waitForTimeout(400);
-      return true;
+    if (!clickedOption) {
+      await closeModelPickerMenu(page, menuButton);
+      return false;
+    }
+
+    await waitForMenuClosed(page, menuButton, 900);
+    const confirmDeadline = Date.now() + 900;
+    while (Date.now() < confirmDeadline) {
+      const now = await readButtonIndicators(menuButton);
+      if (matchesModelButtonIndicator(now.text, now.ariaLabel, targetLabels)) {
+        confirmed = true;
+        break;
+      }
+      await page.waitForTimeout(80);
     }
   }
 
-  await page.keyboard.press('Escape').catch(() => undefined);
-  await page.waitForTimeout(200);
-  return false;
+  if (!confirmed || thinkingLevel !== undefined) {
+    if (await openModelPickerMenu(page, menuButton)) {
+      if (!confirmed) {
+        confirmed = await isModeOptionCheckedInOpenMenu(page, targetModeId);
+      }
+      if (confirmed && thinkingLevel !== undefined) {
+        await applyThinkingLevelInOpenMenu(page, menuButton, thinkingLevel);
+      }
+      await closeModelPickerMenu(page, menuButton);
+    }
+  } else {
+    await closeModelPickerMenu(page, menuButton);
+  }
+
+  return confirmed;
 }
 
 /**

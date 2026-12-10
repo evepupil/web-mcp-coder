@@ -231,6 +231,7 @@ export async function executeSubagentTurn(
         executablePath: params.browser.path,
         windowMode,
         sessionId,
+        warmTargetUrl: provider.baseUrl,
       },
       async (page) => {
         await provider.openConversation(page, latestSession.conversationUrl);

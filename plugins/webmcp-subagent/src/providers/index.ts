@@ -49,6 +49,7 @@ export {
   ProviderRegistry,
   type SendPromptParams,
   type SendPromptReply,
+  type SubagentThinkingLevel,
   type SubmitPromptParams,
   type SubmittedPromptHandle,
   type WebProvider,

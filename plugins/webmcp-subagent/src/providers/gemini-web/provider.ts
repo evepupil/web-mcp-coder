@@ -31,6 +31,7 @@ import {
   isLoginRedirectUrl,
   isSpecificConversationUrl,
   normalizeConversationUrl,
+  readGeminiLiveTickSnapshot,
   readLatestResponseSnapshot,
   waitForConversationHydrationSettle,
   waitForConversationUrl,
@@ -45,6 +46,7 @@ import {
   sliceConversationMessages,
 } from './history-reader.js';
 import {
+  dismissOverlayBackdrop,
   readLiveProgressText,
   selectExecutionMode,
   selectModelPreference,
@@ -58,7 +60,47 @@ import {
 
 const CONVERSATION_URL_CAPTURE_TIMEOUT_MS = 4_000;
 const INSPECT_HYDRATION_SETTLE_TIMEOUT_MS = 2_500;
-const POST_CONFIRM_SETTLE_WAIT_MS = 500;
+
+/**
+ * 判断页面是否出现了本轮真正的新回复：
+ * - 新会话允许 count > baselineCount 或首条非空文本变化；
+ * - 既有会话续聊（isNewSession=false 且 baselineCount > 0）必须严格等待 model-response 块数增加，
+ *   防止上一轮旧回复因页面微调/译文重排被误判成新回复回声。
+ */
+export function hasNewConversationResponse(params: {
+  readonly isNewSession: boolean;
+  readonly responseCount: number;
+  readonly baselineCount: number;
+  readonly latestText: string;
+  readonly baselineText: string;
+}): boolean {
+  if (params.responseCount > params.baselineCount) {
+    return params.latestText.length > 0;
+  }
+  if (!params.isNewSession && params.baselineCount > 0) {
+    return false;
+  }
+  return (
+    params.responseCount > 0 &&
+    params.latestText.length > 0 &&
+    params.latestText !== params.baselineText
+  );
+}
+const AUTO_CONFIRM_RPC_SETTLE_WAIT_MS = 1_200;
+
+/**
+ * 识别 Gemini Web 内联渲染的 MCP 工具权限确认卡片正文，防止将其误判为最终回复提前收敛关页。
+ */
+export function isToolPermissionPromptText(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || trimmed.length > 420) return false;
+  return (
+    /(?:要允许|是否允许)\s*Gemini\s*使用[\s\S]*?(?:始终允许|允许一次|仅允许一次|不允许)/u.test(
+      trimmed,
+    ) ||
+    /Allow\s+Gemini\s+to\s+use[\s\S]*?(?:Always allow|Allow once|Don't allow|Deny)/iu.test(trimmed)
+  );
+}
 
 /**
  * Gemini 网页版（gemini.google.com）子代理 Provider 实现，支持「对话（chat）」与「任务（task / Work 沙箱）」双模式。
@@ -161,35 +203,55 @@ export class GeminiWebProvider implements WebProvider {
     if (options?.autoConfirm === true) {
       autoConfirmedCount = await clickPendingToolConfirmButtons(page);
       if (autoConfirmedCount > 0) {
-        await page.waitForTimeout(POST_CONFIRM_SETTLE_WAIT_MS);
+        await page.waitForTimeout(AUTO_CONFIRM_RPC_SETTLE_WAIT_MS);
       }
     }
 
-    const [isStopVisible, isBusyVisible, hasPendingConfirm, progressText, pageHistory] =
-      await Promise.all([
-        isAnySelectorVisible(page, GEMINI_STOP_GENERATING_SELECTORS),
-        isAnySelectorVisible(page, GEMINI_ACTIVE_BUSY_SELECTORS),
-        hasPendingToolConfirmDialog(page),
-        readLiveProgressText(page),
-        readGeminiPageHistory(page),
-      ]);
+    const [liveTick, pageHistory] = await Promise.all([
+      readGeminiLiveTickSnapshot(page).catch(async () => {
+        const [isStopVisible, isBusyVisible, hasPendingConfirm, progressText] = await Promise.all([
+          isAnySelectorVisible(page, GEMINI_STOP_GENERATING_SELECTORS),
+          isAnySelectorVisible(page, GEMINI_ACTIVE_BUSY_SELECTORS),
+          hasPendingToolConfirmDialog(page),
+          readLiveProgressText(page),
+        ]);
+        return {
+          isStopVisible,
+          isBusyVisible,
+          hasPendingConfirm,
+          progressText,
+          latestResponseText: '',
+        };
+      }),
+      readGeminiPageHistory(page),
+    ]);
 
     const maxMessages = options?.maxMessages ?? DEFAULT_INSPECT_MAX_MESSAGES;
     const sliced = sliceConversationMessages(pageHistory.rawMessages, maxMessages);
     const liveUrl = normalizeConversationUrl(page.url()) ?? page.url();
+    const isPermissionPrompt =
+      isToolPermissionPromptText(liveTick.latestResponseText) ||
+      (sliced.latestReply !== null && isToolPermissionPromptText(sliced.latestReply));
+    const latestReply =
+      sliced.latestReply !== null && isToolPermissionPromptText(sliced.latestReply)
+        ? ([...sliced.messages]
+            .reverse()
+            .find((m) => m.role === 'assistant' && !isToolPermissionPromptText(m.text))?.text ??
+          null)
+        : sliced.latestReply;
 
     return {
       conversationUrl: liveUrl,
       title: pageHistory.title,
-      isGenerating: isStopVisible || isBusyVisible,
-      hasPendingConfirm,
+      isGenerating: liveTick.isStopVisible || liveTick.isBusyVisible,
+      hasPendingConfirm: liveTick.hasPendingConfirm || isPermissionPrompt,
       autoConfirmedCount,
-      progressText,
+      progressText: liveTick.progressText,
       messages: sliced.messages,
       totalMessages: sliced.totalMessages,
       truncated: sliced.truncated,
       turnCount: sliced.turnCount,
-      latestReply: sliced.latestReply,
+      latestReply,
     };
   }
 
@@ -235,9 +297,11 @@ export class GeminiWebProvider implements WebProvider {
         );
       }
     }
+    const appliedThinkingLevel = params.mode === 'chat' ? params.thinkingLevel : undefined;
     if (params.model !== 'default') {
-      await selectModelPreference(page, params.model);
+      await selectModelPreference(page, params.model, appliedThinkingLevel);
     }
+    await dismissOverlayBackdrop(page);
 
     const editor = await findFirstVisibleLocator(page, GEMINI_PROMPT_INPUT_SELECTORS);
     if (editor === null) {
@@ -255,6 +319,7 @@ export class GeminiWebProvider implements WebProvider {
       conversationUrl,
       baselineCount: baseline.count,
       baselineText: baseline.latestText,
+      isNewSession: params.isNewSession,
     };
   }
 
@@ -284,13 +349,15 @@ export class GeminiWebProvider implements WebProvider {
           autoConfirmedCount += clickedNow;
           stablePolls = 0;
           params.onProgress?.({ autoConfirmedCount });
-          await page.waitForTimeout(DEFAULT_POLL_INTERVAL_MS);
+          // 留足 1200ms 等待权限确认 RPC 消除卡片，避免 500ms 内连点耗尽单按钮点击上限
+          await page.waitForTimeout(AUTO_CONFIRM_RPC_SETTLE_WAIT_MS);
           continue;
         }
       }
 
+      const tick = await readGeminiLiveTickSnapshot(page);
       const currentUrl = normalizeConversationUrl(page.url());
-      const progressText = await readLiveProgressText(page);
+      const progressText = tick.progressText;
       if (
         (currentUrl !== null && currentUrl !== lastReportedUrl) ||
         progressText !== lastReportedProgress
@@ -306,32 +373,40 @@ export class GeminiWebProvider implements WebProvider {
         });
       }
 
-      const isGenerating = await isAnySelectorVisible(page, GEMINI_STOP_GENERATING_SELECTORS);
-      const hasPendingConfirm = await hasPendingToolConfirmDialog(page);
-      const snapshot = await readLatestResponseSnapshot(page);
-
+      const isGenerating = tick.isStopVisible || tick.isBusyVisible;
+      const isPermissionCardReply = isToolPermissionPromptText(tick.latestResponseText);
       const hasNewResponse =
-        snapshot.count > handle.baselineCount ||
-        (snapshot.count > 0 &&
-          snapshot.latestText.length > 0 &&
-          snapshot.latestText !== handle.baselineText);
+        !isPermissionCardReply &&
+        hasNewConversationResponse({
+          isNewSession: handle.isNewSession,
+          responseCount: tick.responseCount,
+          baselineCount: handle.baselineCount,
+          latestText: tick.latestResponseText,
+          baselineText: handle.baselineText,
+        });
+      const isWaitingPermission = tick.hasPendingConfirm || isPermissionCardReply;
 
-      if (hasNewResponse && !isGenerating && !hasPendingConfirm && snapshot.latestText.length > 0) {
-        if (snapshot.latestText === lastObservedText) {
+      if (
+        hasNewResponse &&
+        !isGenerating &&
+        !isWaitingPermission &&
+        tick.latestResponseText.length > 0
+      ) {
+        if (tick.latestResponseText === lastObservedText) {
           stablePolls += 1;
         } else {
-          lastObservedText = snapshot.latestText;
+          lastObservedText = tick.latestResponseText;
           stablePolls = 1;
         }
 
         if (stablePolls >= DEFAULT_STABLE_POLL_COUNT) {
           return {
-            reply: snapshot.latestText,
+            reply: tick.latestResponseText,
             conversationUrl: normalizeConversationUrl(page.url()) ?? lastReportedUrl,
             autoConfirmedCount,
           };
         }
-      } else if (isGenerating || hasPendingConfirm) {
+      } else if (isGenerating || isWaitingPermission) {
         stablePolls = 0;
       }
 
@@ -362,6 +437,7 @@ export class GeminiWebProvider implements WebProvider {
       prompt: params.prompt,
       mode,
       model: params.model ?? 'default',
+      thinkingLevel: params.thinkingLevel,
       isNewSession: params.isNewSession ?? false,
     });
     return await this.awaitReply(page, handle, {

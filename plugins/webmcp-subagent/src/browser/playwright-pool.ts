@@ -1,13 +1,29 @@
 import { DEFAULT_SESSION_IDLE_TIMEOUT_MS, WmcError } from '@wmc/shared';
 import type { Page } from 'playwright-core';
-import { DEFAULT_NAVIGATION_TIMEOUT_MS } from '../constants.js';
+import { DEFAULT_NAVIGATION_TIMEOUT_MS, DEFAULT_TAB_IDLE_RELEASE_MS } from '../constants.js';
 import { IdleEvictionTracker } from '../sessions/session-pool.js';
-import { type LaunchBrowserSessionOptions, ManagedBrowserSession } from './browser-session.js';
+import {
+  type LaunchBrowserSessionOptions,
+  ManagedBrowserSession,
+  evictIdleSessionPages,
+} from './browser-session.js';
 
-export { type LaunchBrowserSessionOptions, ManagedBrowserSession } from './browser-session.js';
+export {
+  HEADLESS_INSTANT_MOTION_CSS,
+  HEADLESS_TELEMETRY_BLOCK_PATTERN,
+  type LaunchBrowserSessionOptions,
+  ManagedBrowserSession,
+  SAFE_HEADLESS_CHROME_ARGS,
+  applyHeadlessContextOptimizations,
+  buildBrowserLaunchArgs,
+  evictIdleSessionPages,
+  patchHeadlessProfilePreferences,
+  sanitizeHeadlessUserAgent,
+} from './browser-session.js';
 
 export interface AcquireSessionPageParams extends LaunchBrowserSessionOptions {
   readonly sessionId: string;
+  readonly warmTargetUrl?: string | undefined;
 }
 
 export interface OpenHeadedUrlParams {
@@ -20,24 +36,41 @@ export interface OpenHeadedUrlParams {
 
 export interface ManagedBrowserPoolOptions {
   readonly idleTimeoutMs?: number | undefined;
+  readonly tabIdleReleaseMs?: number | undefined;
   readonly checkIntervalMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly launchSession?:
+    | ((options: LaunchBrowserSessionOptions) => Promise<ManagedBrowserSession>)
+    | undefined;
 }
 
 /**
  * 统一管理各 Provider 的 Playwright 持久化浏览器实例池：
  * - 同一 Provider 在任意时刻最多持有一个浏览器进程，避免 Chrome 锁定 userDataDir 冲突；
  * - 切换 headless / headed 时自动先关闭空闲实例再以新模式重启；
- * - 按空闲超时自动关闭闲置浏览器，保留持久化登录目录与数据库中的对话 URL。
+ * - 支持单会话标签页空闲超时释放（默认 3 分钟）与整浏览器空闲超时回收（默认 15 分钟），保留持久化登录目录与数据库中的对话 URL。
  */
 export class ManagedBrowserPool {
   private readonly sessions = new Map<string, ManagedBrowserSession>();
   private readonly transitionChains = new Map<string, Promise<void>>();
   private readonly idleTracker: IdleEvictionTracker;
+  private readonly now: () => number;
+  private readonly launchSession: (
+    options: LaunchBrowserSessionOptions,
+  ) => Promise<ManagedBrowserSession>;
+  private tabIdleReleaseMs: number;
 
   public constructor(options?: ManagedBrowserPoolOptions) {
+    this.now = options?.now ?? (() => Date.now());
+    this.launchSession = options?.launchSession ?? ((opts) => ManagedBrowserSession.launch(opts));
+    this.tabIdleReleaseMs = Math.max(1, options?.tabIdleReleaseMs ?? DEFAULT_TAB_IDLE_RELEASE_MS);
     this.idleTracker = new IdleEvictionTracker({
       idleTimeoutMs: options?.idleTimeoutMs ?? DEFAULT_SESSION_IDLE_TIMEOUT_MS,
       checkIntervalMs: options?.checkIntervalMs,
+      now: this.now,
+      onSweepIdlePages: async (referenceNowMs) => {
+        await this.evictIdleSessionPages(this.tabIdleReleaseMs, referenceNowMs);
+      },
       onEvict: async (providerId) => {
         await this.evictProviderIfIdle(providerId);
       },
@@ -49,15 +82,40 @@ export class ManagedBrowserPool {
     this.idleTracker.setIdleTimeoutMs(timeoutMs);
   }
 
+  public setTabIdleReleaseMs(timeoutMs: number): void {
+    this.tabIdleReleaseMs = Math.max(1, timeoutMs);
+  }
+
+  public async evictIdleSessionPages(
+    idleThresholdMs = this.tabIdleReleaseMs,
+    referenceNowMs = this.now(),
+  ): Promise<string[]> {
+    const evictedAll: string[] = [];
+    for (const browserSession of this.sessions.values()) {
+      if (browserSession.isClosed()) {
+        continue;
+      }
+      const evicted = await evictIdleSessionPages(browserSession, idleThresholdMs, referenceNowMs);
+      evictedAll.push(...evicted);
+    }
+    return evictedAll;
+  }
+
+  public async runIdleSweep(referenceNowMs = this.now()): Promise<string[]> {
+    return await this.idleTracker.sweep(referenceNowMs);
+  }
+
   public async withSessionPage<T>(
     params: AcquireSessionPageParams,
     task: (page: Page) => Promise<T>,
   ): Promise<T> {
     const browserSession = await this.acquireForTask(params);
+    browserSession.beginSessionTask(params.sessionId);
     try {
-      const page = await browserSession.acquirePage(params.sessionId);
+      const page = await browserSession.acquirePage(params.sessionId, params.warmTargetUrl);
       return await task(page);
     } finally {
+      browserSession.endSessionTask(params.sessionId, this.now());
       browserSession.endTask();
       this.idleTracker.markIdle(params.providerId);
     }
@@ -89,6 +147,9 @@ export class ManagedBrowserPool {
       windowMode: 'headed',
     });
 
+    if (params.sessionId !== undefined) {
+      browserSession.beginSessionTask(params.sessionId);
+    }
     try {
       const page =
         params.sessionId !== undefined
@@ -103,6 +164,9 @@ export class ManagedBrowserPool {
       }
       await page.bringToFront().catch(() => undefined);
     } finally {
+      if (params.sessionId !== undefined) {
+        browserSession.endSessionTask(params.sessionId, this.now());
+      }
       browserSession.endTask();
       this.idleTracker.markIdle(params.providerId);
     }
@@ -190,7 +254,7 @@ export class ManagedBrowserPool {
         this.idleTracker.unregister(options.providerId);
       }
 
-      const launched = await ManagedBrowserSession.launch(options);
+      const launched = await this.launchSession(options);
       this.sessions.set(options.providerId, launched);
       launched.beginTask();
       this.idleTracker.markBusy(options.providerId);
