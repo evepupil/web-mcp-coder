@@ -250,9 +250,34 @@ fn resolve_node_executable() -> String {
     "node".to_string()
 }
 
+/// 去掉 Windows 扩展长度路径前缀（\\?\ 或 \\?\UNC\）。
+///
+/// Tauri 的 `resource_dir()` 在 Windows 上返回 Verbose 路径（`\\?\E:\...`），
+/// 可直接用于文件系统 API，但把它作为命令行参数传给 node.exe 时，Node 的模块
+/// 加载器无法解析该前缀（`EISDIR: illegal operation on a directory, lstat 'E:'`），
+/// 导致守护进程子进程瞬间退出、桌面壳报“启动超时”。这里统一还原为普通路径。
+#[cfg(windows)]
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.as_os_str().to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+#[cfg(not(windows))]
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
 fn spawn_detached_daemon(home_dir: &Path, resource_dir: Option<&Path>) -> Result<(), String> {
-    let daemon_bin = resolve_daemon_bin_path(resource_dir)?;
-    let node_bin = resolve_node_executable();
+    let daemon_bin = strip_verbatim_prefix(&resolve_daemon_bin_path(resource_dir)?);
+    let node_bin = strip_verbatim_prefix(Path::new(&resolve_node_executable()))
+        .to_string_lossy()
+        .into_owned();
 
     let mut command = Command::new(&node_bin);
     command
@@ -303,4 +328,34 @@ pub fn ensure_daemon_connection(resource_dir: Option<&Path>) -> Result<DaemonCon
         "后台守护进程启动超时（{} 秒内未监听内部控制端口），请检查端口占用或 Node.js 运行环境",
         STARTUP_TIMEOUT.as_secs()
     ))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::strip_verbatim_prefix;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn strips_drive_verbatim_prefix() {
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\E:\Web MCP Coder\resources\daemon\bin.js")),
+            PathBuf::from(r"E:\Web MCP Coder\resources\daemon\bin.js")
+        );
+    }
+
+    #[test]
+    fn strips_unc_verbatim_prefix() {
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\UNC\server\share\daemon\bin.js")),
+            PathBuf::from(r"\\server\share\daemon\bin.js")
+        );
+    }
+
+    #[test]
+    fn leaves_plain_paths_untouched() {
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"E:\Web MCP Coder\resources\daemon\bin.js")),
+            PathBuf::from(r"E:\Web MCP Coder\resources\daemon\bin.js")
+        );
+    }
 }
