@@ -82,6 +82,10 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
             description: '强制同步阻塞等待任务执行完成',
           },
           {
+            flags: '--wait',
+            description: '阻塞等待任务执行完成后返回（上限 600s）',
+          },
+          {
             flags: '--window-mode <mode>',
             description: '窗口模式（headless / headed）',
           },
@@ -186,6 +190,19 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
             flags: '--status <status>',
             description: '按会话状态筛选（idle / running / closed / error）',
           },
+          {
+            flags: '--limit <n>',
+            description: '分页条数上限（默认 10，0 为全部上限 200）',
+          },
+          {
+            flags: '--offset <n>',
+            description: '分页起始偏移（默认 0）',
+          },
+          {
+            flags: '--compact',
+            description: '紧凑预览模式（默认开启，仅返回 <=200 字预览）',
+            defaultValue: true,
+          },
         ],
       },
       {
@@ -198,6 +215,10 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
             flags: '-s, --session <sessionId>',
             description: '待关闭的会话 ID',
             required: true,
+          },
+          {
+            flags: '--force',
+            description: '强制关闭仍在运行中的卡滞会话',
           },
         ],
       },

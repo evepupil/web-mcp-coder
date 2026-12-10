@@ -28,8 +28,18 @@ export {
   type TrackedIdleEntry,
 } from './session-pool.js';
 export {
+  type CompactSubagentPollResult,
+  type CompactSubagentSessionItem,
+  type CompactSubagentSessionListResponse,
+  DEFAULT_LIST_SESSIONS_LIMIT,
+  DEFAULT_POLL_MAX_REPLY_CHARS,
+  LIST_REPLY_PREVIEW_MAX_CHARS,
   type LoginProviderResult,
+  MAX_LIST_SESSIONS_LIMIT,
   type OpenSessionHeadedResult,
+  ROLLOVER_CUMULATIVE_CHARS_THRESHOLD,
+  ROLLOVER_TURN_THRESHOLD,
   SubagentService,
   type SubagentServiceOptions,
+  truncateWaitReply,
 } from './subagent-service.js';

@@ -12,6 +12,7 @@ import {
   SubagentInspectInputSchema,
   SubagentRunInputSchema,
   SubagentSessionStatusSchema,
+  SubagentWaitManyInputSchema,
   type SubagentWindowMode,
   SubagentWindowModeSchema,
   WmcError,
@@ -222,6 +223,10 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
         if (asyncMode !== undefined) {
           normalized.async = asyncMode;
         }
+        const waitMode = readOptionalBoolean(payload, 'wait');
+        if (waitMode !== undefined) {
+          normalized.wait = waitMode;
+        }
         const windowMode = readOptionalString(payload, 'windowMode', 'window-mode');
         if (windowMode !== undefined) {
           normalized.windowMode = windowMode;
@@ -251,7 +256,39 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
           }
           windowMode = parsedWindow.data;
         }
-        return await service.pollSession(sessionId, { live, windowMode });
+        const maxReplyChars = readOptionalInt(payload, 'maxReplyChars', 'max-reply-chars');
+        const pollResult = await service.pollSession(sessionId, { live, windowMode });
+        if (maxReplyChars !== undefined) {
+          return service.formatCompactPollResult(pollResult, { maxReplyChars });
+        }
+        return pollResult;
+      }
+      case 'wait_many': {
+        const rawIds = payload.sessionIds;
+        const sessionIds = Array.isArray(rawIds)
+          ? rawIds.filter((item): item is string => typeof item === 'string')
+          : [];
+        const normalized: Record<string, unknown> = { sessionIds };
+        const timeoutMs = readOptionalInt(payload, 'timeoutMs', 'timeout-ms');
+        if (timeoutMs !== undefined) {
+          normalized.timeoutMs = timeoutMs;
+        }
+        const pollIntervalMs = readOptionalInt(payload, 'pollIntervalMs', 'poll-interval-ms');
+        if (pollIntervalMs !== undefined) {
+          normalized.pollIntervalMs = pollIntervalMs;
+        }
+        const maxReplyChars = readOptionalInt(payload, 'maxReplyChars', 'max-reply-chars');
+        if (maxReplyChars !== undefined) {
+          normalized.maxReplyChars = maxReplyChars;
+        }
+        const parsed = SubagentWaitManyInputSchema.safeParse(normalized);
+        if (!parsed.success) {
+          throw new WmcError(
+            'INVALID_ARGUMENT',
+            `wait_many 参数无效: ${formatZodIssues(parsed.error.issues)}`,
+          );
+        }
+        return await service.waitMany(parsed.data);
       }
       case 'attach_session': {
         const normalized: Record<string, unknown> = {
@@ -355,6 +392,23 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
           filter.status = parsedStatus.data;
         }
         const sessions = await service.listSessions(filter);
+        const compact = readOptionalBoolean(payload, 'compact');
+        const includeReply = readOptionalBoolean(payload, 'includeReply');
+        const limit = readOptionalInt(payload, 'limit');
+        const offset = readOptionalInt(payload, 'offset');
+        if (
+          compact !== undefined ||
+          includeReply !== undefined ||
+          limit !== undefined ||
+          offset !== undefined
+        ) {
+          return service.formatCompactSessionListPage(sessions, {
+            compact,
+            includeReply,
+            limit,
+            offset,
+          });
+        }
         return { sessions };
       }
       case 'close_session': {
@@ -362,7 +416,8 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
         if (sessionId === undefined) {
           throw new WmcError('INVALID_ARGUMENT', '缺少必填参数 sessionId。');
         }
-        const session = await service.closeSession(sessionId);
+        const force = readOptionalBoolean(payload, 'force');
+        const session = await service.closeSession(sessionId, { force });
         return { session };
       }
       case 'open_session_headed': {
