@@ -5,10 +5,14 @@ import { z } from 'zod';
 import { resolveProjectPath } from '../../../projects/index.js';
 import { parseToolArgs, readOptionalStringArg } from '../../helpers/args.js';
 import { formatRelativePath, mapFsError } from '../../helpers/fs-utils.js';
+import { foldHeadTailBytes, stripAnsi } from '../../helpers/text-output.js';
 import { type CodingMcpToolDescriptor, resolveToolSource } from '../../types.js';
 
 const MIN_COMMAND_TIMEOUT_MS = 1_000;
 const MAX_CAPTURE_BYTES = 128 * 1024;
+const DEFAULT_MAX_OUTPUT_BYTES = 32 * 1024;
+const DEFAULT_HEAD_OUTPUT_BYTES = 8 * 1024;
+const DEFAULT_TAIL_OUTPUT_BYTES = 24 * 1024;
 const KILL_GRACE_MS = 2_000;
 
 const RUN_COMMAND_SCHEMA = {
@@ -22,6 +26,14 @@ const RUN_COMMAND_SCHEMA = {
     .max(MAX_COMMAND_TIMEOUT_MS)
     .optional()
     .describe('超时毫秒数（默认使用项目配置，上限 300000ms）'),
+  maxOutputBytes: z
+    .number()
+    .int()
+    .min(1_024)
+    .max(MAX_CAPTURE_BYTES)
+    .optional()
+    .describe('返回输出上限字节数（默认 32768，保留前 8KB + 后 24KB）'),
+  preserveAnsi: z.boolean().optional().describe('是否保留终端 ANSI 控制码（默认 false 强制剥离）'),
 };
 
 export interface RunCommandResult {
@@ -205,18 +217,40 @@ export const runCommandTool: CodingMcpToolDescriptor = {
           effectiveTimeoutMs,
         );
 
+        const maxOutputBytes = args.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+        const headBudget = Math.min(DEFAULT_HEAD_OUTPUT_BYTES, Math.floor(maxOutputBytes * 0.25));
+        const tailBudget =
+          args.maxOutputBytes === undefined
+            ? DEFAULT_TAIL_OUTPUT_BYTES
+            : Math.max(512, maxOutputBytes - headBudget);
+        const strip = args.preserveAnsi !== true;
+
+        const cleanStdout = strip ? stripAnsi(outcome.stdout) : outcome.stdout;
+        const cleanStderr = strip ? stripAnsi(outcome.stderr) : outcome.stderr;
+        const cleanCombined = strip ? stripAnsi(outcome.combinedOutput) : outcome.combinedOutput;
+
+        const foldedStdout = foldHeadTailBytes(cleanStdout, maxOutputBytes, headBudget, tailBudget);
+        const foldedStderr = foldHeadTailBytes(cleanStderr, maxOutputBytes, headBudget, tailBudget);
+        const foldedCombined = foldHeadTailBytes(
+          cleanCombined,
+          maxOutputBytes,
+          headBudget,
+          tailBudget,
+        );
+        const truncated = outcome.truncated || foldedStdout.truncated || foldedStderr.truncated;
+
         return {
           value: {
             project: project.alias,
             cwd: displayCwd,
             exitCode: outcome.exitCode,
             signal: outcome.signal,
-            stdout: outcome.stdout,
-            stderr: outcome.stderr,
-            truncated: outcome.truncated,
+            stdout: foldedStdout.text,
+            stderr: foldedStderr.text,
+            truncated,
           },
-          resultSummary: `退出码 ${outcome.exitCode}${outcome.truncated ? ' (输出已截断)' : ''}`,
-          commandOutput: outcome.combinedOutput,
+          resultSummary: `退出码 ${outcome.exitCode}${truncated ? ' (已折叠头尾输出)' : ''}`,
+          commandOutput: foldedCombined.text,
           exitCode: outcome.exitCode,
         };
       },

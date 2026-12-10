@@ -11,7 +11,7 @@ const CODING_MCP_SERVER_NAME = 'web-mcp-coder-coding';
 const CODING_MCP_SERVER_VERSION = '0.1.0';
 
 function toSuccessToolResult(result: unknown): CallToolResult {
-  const serialized = JSON.stringify(result, null, 2) ?? 'null';
+  const serialized = JSON.stringify(result) ?? 'null';
   return {
     content: [{ type: 'text', text: serialized }],
   };
@@ -20,9 +20,19 @@ function toSuccessToolResult(result: unknown): CallToolResult {
 function toErrorToolResult(err: unknown): CallToolResult {
   const code = isWmcError(err) ? err.code : 'INTERNAL_ERROR';
   const message = err instanceof Error ? err.message : String(err);
+  const details = isWmcError(err) ? err.details : undefined;
   return {
     isError: true,
-    content: [{ type: 'text', text: JSON.stringify({ error: code, message }) }],
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          error: code,
+          message,
+          ...(details !== undefined ? { details } : {}),
+        }),
+      },
+    ],
   };
 }
 
