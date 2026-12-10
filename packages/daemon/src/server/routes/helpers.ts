@@ -2,7 +2,7 @@ import { WmcError, isWmcError } from '@wmc/shared';
 import type { Context } from 'hono';
 import { z } from 'zod';
 
-export type RouteErrorHttpStatus = 400 | 401 | 403 | 404 | 408 | 409 | 500 | 502;
+export type RouteErrorHttpStatus = 400 | 401 | 403 | 404 | 408 | 409 | 429 | 500 | 502;
 
 export function toRouteErrorStatus(statusCode: number): RouteErrorHttpStatus {
   switch (statusCode) {
@@ -18,6 +18,8 @@ export function toRouteErrorStatus(statusCode: number): RouteErrorHttpStatus {
       return 408;
     case 409:
       return 409;
+    case 429:
+      return 429;
     case 502:
       return 502;
     default:

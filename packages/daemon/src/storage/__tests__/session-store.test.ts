@@ -164,4 +164,34 @@ describe('SessionStore', () => {
     const toggled = await store.update(created.sessionId, { pure: false });
     expect(toggled?.pure).toBe(false);
   });
+
+  it('persists priority, ephemeral, and weight alongside pure mode and filters by priority', async () => {
+    const standardSession = await store.create({
+      provider: 'gemini-web',
+      projectAlias: 'web-mcp',
+      mode: 'task',
+      weight: 4,
+    });
+    const reservedSession = await store.create({
+      provider: 'gemini-web',
+      projectAlias: 'web-mcp',
+      mode: 'task',
+      pure: true,
+      priority: 'reserved',
+      ephemeral: true,
+      weight: 4,
+    });
+
+    expect(await store.get(reservedSession.sessionId)).toEqual(reservedSession);
+    expect(reservedSession.priority).toBe('reserved');
+    expect(reservedSession.ephemeral).toBe(true);
+    expect(reservedSession.weight).toBe(4);
+    expect(reservedSession.pure).toBe(true);
+
+    const reservedList = await store.list({ priority: 'reserved' });
+    expect(reservedList.map((s) => s.sessionId)).toEqual([reservedSession.sessionId]);
+
+    const standardList = await store.list({ priority: 'standard' });
+    expect(standardList.map((s) => s.sessionId)).toEqual([standardSession.sessionId]);
+  });
 });

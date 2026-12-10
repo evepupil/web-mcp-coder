@@ -25,6 +25,13 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
         ],
       },
       {
+        name: 'capacity',
+        description: '查看子代理并发权重双池（40+10）、活跃标签页余量与按项目在途占用快照',
+        actionEndpoint: `${ACTION_BASE}/capacity`,
+        method: 'POST',
+        options: [],
+      },
+      {
         name: 'login',
         description: '以无自动化标记的原生浏览器打开登录页并持久化登录态',
         actionEndpoint: `${ACTION_BASE}/login`,
@@ -72,6 +79,18 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
           {
             flags: '--pure',
             description: '纯净模式：原样发送指令正文，不注入远程编程 MCP 与项目约束头',
+          },
+          {
+            flags: '--priority <priority>',
+            description: '容量池优先级（standard / reserved）',
+          },
+          {
+            flags: '--ephemeral',
+            description: '单轮临时会话：完成后自动关页并释放并发槽位',
+          },
+          {
+            flags: '--weight <n>',
+            description: '显式覆盖本轮并发权重消耗（默认 chat=1, task=4）',
           },
           {
             flags: '--async',
@@ -185,6 +204,10 @@ export function createSubagentCliCommand(): PluginCliCommandDefinition {
           {
             flags: '--status <status>',
             description: '按会话状态筛选（idle / running / closed / error）',
+          },
+          {
+            flags: '--priority <priority>',
+            description: '按容量池优先级筛选（standard / reserved）',
           },
         ],
       },

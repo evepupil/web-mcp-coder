@@ -37,7 +37,12 @@ export {
   createDefaultProviderRegistry,
 } from './providers/index.js';
 export {
+  type AcquireCapacityLeaseRequest,
+  type AcquiredCapacityLease,
   type BuildSubagentPromptParams,
+  CapacityGate,
+  type CapacityGateOptions,
+  type CapacityRejectionReason,
   IdleEvictionTracker,
   type IdleEvictionTrackerOptions,
   type LoginProviderResult,
@@ -48,6 +53,7 @@ export {
   type TrackedIdleEntry,
   buildSessionTitle,
   buildSubagentPrompt,
+  resolveSessionWeight,
 } from './sessions/index.js';
 export {
   WEBMCP_SUBAGENT_SUB_SKILL_ID,

@@ -20,6 +20,18 @@ export const DEFAULT_SESSION_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const DEFAULT_SUBAGENT_TASK_TIMEOUT_MS = 10 * 60_000;
 export const DEFAULT_SUBAGENT_WORK_TIMEOUT_MS = 30 * 60_000;
 
+// Subagent concurrency weight pools (40 standard + 10 reserved = 50) & physical tab lease defaults
+export const DEFAULT_MAX_TOTAL_WEIGHT = 50;
+export const DEFAULT_STANDARD_POOL_MAX_WEIGHT = 40;
+export const DEFAULT_RESERVED_POOL_MAX_WEIGHT = 10;
+export const DEFAULT_CHAT_WEIGHT = 1;
+export const DEFAULT_TASK_WEIGHT = 4;
+export const DEFAULT_MAX_CONCURRENT_TABS = 5;
+export const MAX_CONCURRENT_TABS_HARD_CAP = 12;
+export const DEFAULT_RESERVED_PRIORITY_TABS = 2;
+export const MIN_RESERVED_PRIORITY_TABS = 1;
+export const DEFAULT_RUNNING_LEASE_TIMEOUT_MS = 35 * 60_000;
+
 // 调用日志保留上限默认值
 export const DEFAULT_LOG_RETENTION_DAYS = 30;
 export const DEFAULT_LOG_MAX_ROWS = 50_000;

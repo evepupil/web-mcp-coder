@@ -5,6 +5,7 @@ import {
   type SubagentConfig,
   type SubagentExecutionMode,
   type SubagentModelPreference,
+  type SubagentPriority,
   type SubagentRunInput,
   type SubagentRunResult,
   type SubagentSession,
@@ -29,6 +30,7 @@ export interface ResolveOrCreateSessionParams {
   readonly ctx: PluginRuntimeContext;
   readonly input: SubagentRunInput;
   readonly config: SubagentConfig;
+  readonly resolvedWeight?: number | undefined;
   readonly resolveProvider: (providerId: string) => WebProvider;
   readonly onSessionsChanged: () => Promise<void>;
 }
@@ -42,6 +44,8 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
   readonly mode: SubagentExecutionMode;
   readonly model: SubagentModelPreference;
   readonly pure: boolean;
+  readonly priority: SubagentPriority;
+  readonly ephemeral: boolean;
 }> {
   const { ctx, input, config } = params;
 
@@ -52,6 +56,12 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
     }
     if (existing.status === 'closed') {
       throw new WmcError('INVALID_ARGUMENT', `会话 "${input.sessionId}" 已关闭，请新建会话。`);
+    }
+    if (existing.ephemeral === true) {
+      throw new WmcError(
+        'INVALID_ARGUMENT',
+        `会话 "${input.sessionId}" 为一次性临时会话（ephemeral），不支持复用，请新建会话。`,
+      );
     }
     if (existing.projectAlias !== input.project) {
       throw new WmcError(
@@ -73,12 +83,32 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
     }
     const model: SubagentModelPreference = input.model ?? existing.model;
     const pure = input.pure ?? existing.pure;
+    const priority: SubagentPriority = input.priority ?? existing.priority ?? 'standard';
+    const ephemeral = input.ephemeral ?? existing.ephemeral ?? false;
+
+    let updatedExisting = existing;
+    if (
+      (input.priority !== undefined && existing.priority !== input.priority) ||
+      (input.ephemeral !== undefined && existing.ephemeral !== input.ephemeral) ||
+      (params.resolvedWeight !== undefined && existing.weight !== params.resolvedWeight)
+    ) {
+      updatedExisting =
+        (await ctx.sessions.update(existing.sessionId, {
+          ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          ...(input.ephemeral !== undefined ? { ephemeral: input.ephemeral } : {}),
+          ...(params.resolvedWeight !== undefined ? { weight: params.resolvedWeight } : {}),
+        })) ?? existing;
+      await params.onSessionsChanged();
+    }
+
     return {
-      session: existing,
+      session: updatedExisting,
       provider: params.resolveProvider(existing.provider),
       mode: existing.mode,
       model,
       pure,
+      priority,
+      ephemeral,
     };
   }
 
@@ -86,6 +116,8 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
   const mode: SubagentExecutionMode = input.mode ?? config.defaultMode;
   const model: SubagentModelPreference = input.model ?? config.defaultModel;
   const pure = input.pure ?? false;
+  const priority: SubagentPriority = input.priority ?? 'standard';
+  const ephemeral = input.ephemeral ?? false;
   const nowIso = new Date().toISOString();
   const sessionId = `sess_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
@@ -105,10 +137,13 @@ export async function resolveOrCreateSession(params: ResolveOrCreateSessionParam
     lastError: null,
     progressText: null,
     lastReply: null,
+    ...(input.priority !== undefined ? { priority: input.priority } : {}),
+    ...(input.ephemeral !== undefined ? { ephemeral: input.ephemeral } : {}),
+    ...(params.resolvedWeight !== undefined ? { weight: params.resolvedWeight } : {}),
   });
   await params.onSessionsChanged();
 
-  return { session: created, provider, mode, model, pure };
+  return { session: created, provider, mode, model, pure, priority, ephemeral };
 }
 
 export interface ExecuteSubagentTurnParams {
@@ -122,6 +157,9 @@ export interface ExecuteSubagentTurnParams {
   readonly mode: SubagentExecutionMode;
   readonly model: SubagentModelPreference;
   readonly pure: boolean;
+  readonly priority?: SubagentPriority | undefined;
+  readonly ephemeral?: boolean | undefined;
+  readonly weight?: number | undefined;
   readonly windowMode: SubagentWindowMode;
   readonly browser: DetectedBrowser;
   readonly config: SubagentConfig;
@@ -145,6 +183,10 @@ export async function executeSubagentTurn(
     throw new WmcError('INVALID_ARGUMENT', `会话 "${sessionId}" 已关闭或不存在。`);
   }
 
+  const effectivePriority: SubagentPriority =
+    params.priority ?? latestSession.priority ?? 'standard';
+  const effectiveEphemeral = params.ephemeral ?? latestSession.ephemeral ?? false;
+
   const startPerf = performance.now();
   const taskStartIso = new Date().toISOString();
   const initialProgress = mode === 'task' ? '正在启动云端任务…' : '正在发送指令…';
@@ -153,6 +195,9 @@ export async function executeSubagentTurn(
     mode,
     model,
     pure,
+    priority: effectivePriority,
+    ephemeral: effectiveEphemeral,
+    ...(params.weight !== undefined ? { weight: params.weight } : {}),
     status: 'running',
     lastActiveAt: taskStartIso,
     lastError: null,
@@ -179,6 +224,9 @@ export async function executeSubagentTurn(
     mode,
     model,
     pure,
+    priority: effectivePriority,
+    ephemeral: effectiveEphemeral,
+    weight: params.weight,
     windowMode,
     isNewSession,
   });
@@ -275,6 +323,28 @@ export async function executeSubagentTurn(
     });
     const toolChanges = extractToolChangesFromLogs(windowLogs);
 
+    const currentAfterTurn = await ctx.sessions.get(sessionId);
+    if (currentAfterTurn?.status === 'closed') {
+      return {
+        sessionId,
+        provider: provider.id,
+        project: project.alias,
+        mode,
+        model,
+        pure,
+        status: 'closed',
+        async: false,
+        reply: replyResult.reply,
+        progressText: null,
+        conversationUrl: finalConversationUrl,
+        durationMs,
+        toolChanges,
+        priority: effectivePriority,
+        ephemeral: effectiveEphemeral,
+        ...(params.weight !== undefined ? { weight: params.weight } : {}),
+      };
+    }
+
     await ctx.sessions.update(sessionId, {
       conversationUrl: finalConversationUrl,
       status: 'idle',
@@ -318,6 +388,9 @@ export async function executeSubagentTurn(
       conversationUrl: finalConversationUrl,
       durationMs,
       toolChanges,
+      priority: effectivePriority,
+      ephemeral: effectiveEphemeral,
+      ...(params.weight !== undefined ? { weight: params.weight } : {}),
     };
   } catch (error: unknown) {
     await progressChain;
@@ -331,13 +404,16 @@ export async function executeSubagentTurn(
       params.onLoginStateObserved(provider.id, false, endIso);
     }
 
-    await ctx.sessions.update(sessionId, {
-      status: 'error',
-      lastActiveAt: endIso,
-      lastError: errorMessage,
-      progressText: null,
-    });
-    await params.onSessionsChanged();
+    const currentOnError = await ctx.sessions.get(sessionId);
+    if (currentOnError?.status !== 'closed') {
+      await ctx.sessions.update(sessionId, {
+        status: 'error',
+        lastActiveAt: endIso,
+        lastError: errorMessage,
+        progressText: null,
+      });
+      await params.onSessionsChanged();
+    }
 
     await ctx
       .recordActivityLog({
