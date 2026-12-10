@@ -32,6 +32,7 @@ export const AppConfigSchema = z.object({
     maxRows: DEFAULT_LOG_MAX_ROWS,
   })),
   plugins: z.record(z.string(), PluginStateEntrySchema).default({}),
+  skillRoots: z.array(z.string().min(1)).default([]),
 });
 
 export function createDefaultAppConfig(): z.infer<typeof AppConfigSchema> {
