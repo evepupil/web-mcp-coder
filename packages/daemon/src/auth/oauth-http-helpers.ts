@@ -22,9 +22,11 @@ export function setHtmlSecurityHeaders(c: Context): void {
   c.header('Cache-Control', 'no-store');
   c.header('Pragma', 'no-cache');
   c.header('X-Frame-Options', 'DENY');
+  // OAuth 授权表单提交后会跨源 302 跳转至客户端回调及后续多跳地址；
+  // Chromium 会对整条跳转链执行 form-action 校验，因此此处不设 form-action。
   c.header(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'self'; frame-ancestors 'none'",
   );
 }
 
@@ -80,4 +82,37 @@ export async function readFormOrJsonBody(c: Context): Promise<Record<string, str
     result[key] = value;
   }
   return result;
+}
+
+/**
+ * 兼容从表单/JSON 字段或 HTTP Basic 鉴权头中提取 OAuth client_id。
+ */
+export function extractOAuthClientId(c: Context, fields: Record<string, string>): string {
+  const fieldClientId = fields.client_id?.trim() ?? '';
+  if (fieldClientId.length > 0) {
+    return fieldClientId;
+  }
+
+  const authHeader = c.req.header('authorization')?.trim() ?? '';
+  if (!authHeader.toLowerCase().startsWith('basic ')) {
+    return '';
+  }
+
+  const encoded = authHeader.slice(6).trim();
+  if (encoded.length === 0) {
+    return '';
+  }
+
+  try {
+    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+    const separatorIndex = decoded.indexOf(':');
+    const rawClientId = separatorIndex === -1 ? decoded : decoded.slice(0, separatorIndex);
+    try {
+      return decodeURIComponent(rawClientId).trim();
+    } catch {
+      return rawClientId.trim();
+    }
+  } catch {
+    return '';
+  }
 }

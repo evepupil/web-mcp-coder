@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { renderAuthorizeErrorPage, renderAuthorizePage } from './authorize-page.js';
 import {
+  extractOAuthClientId,
   isJsonRequest,
   readFormOrJsonBody,
   setHtmlSecurityHeaders,
@@ -236,11 +237,12 @@ export function createOAuthRouter(deps: OAuthRouterDeps): Hono {
     }
 
     const grantType = fields.grant_type ?? '';
+    const clientId = extractOAuthClientId(c, fields);
     try {
       if (grantType === 'authorization_code') {
         const tokenResponse = deps.oauthService.exchangeAuthorizationCode({
           code: fields.code ?? '',
-          clientId: fields.client_id ?? '',
+          clientId,
           redirectUri: fields.redirect_uri ?? '',
           codeVerifier: fields.code_verifier ?? '',
         });
@@ -250,7 +252,7 @@ export function createOAuthRouter(deps: OAuthRouterDeps): Hono {
       if (grantType === 'refresh_token') {
         const tokenResponse = deps.oauthService.refreshAccessToken({
           refreshToken: fields.refresh_token ?? '',
-          clientId: fields.client_id,
+          clientId: clientId.length > 0 ? clientId : undefined,
         });
         return c.json(tokenResponse, 200);
       }

@@ -6,6 +6,7 @@ import { type ErrorCode, WmcError } from '@wmc/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConfigStore, OAuthStore, openWmcDatabase } from '../../storage/index.js';
 import { escapeHtml } from '../authorize-page.js';
+import { createOAuthRouter } from '../oauth-routes.js';
 import { OAuthService } from '../oauth-service.js';
 import { computePkceS256, verifyPkceS256 } from '../pkce.js';
 import {
@@ -326,5 +327,82 @@ describe('公网密钥鉴权与 OAuth 2.1 核心业务', () => {
   it('授权页 HTML 转义函数彻底转义潜在 XSS 特殊字符', () => {
     const escaped = escapeHtml(`<script>alert("x'&")</script>`);
     expect(escaped).toBe('&lt;script&gt;alert(&quot;x&#39;&amp;&quot;)&lt;/script&gt;');
+  });
+
+  it('OAuth 路由授权页允许跨源回调重定向，且令牌端点兼容 Basic client_id', async () => {
+    const app = createOAuthRouter({
+      oauthService,
+      getIssuerBaseUrl: () => 'https://demo.trycloudflare.com',
+    });
+
+    const redirectUri = 'https://oauth-redirect.googleusercontent.com/r/demo';
+    const client = oauthService.registerDynamicClient({
+      clientName: 'Google',
+      redirectUris: [redirectUri],
+    });
+    const verifier = 'verifier-secret-value-for-router-basic-auth-01';
+    const challenge = computePkceS256(verifier);
+    const state = 'opaque-state-123';
+
+    const authPageQuery = new URLSearchParams({
+      response_type: 'code',
+      client_id: client.clientId,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      scope: 'mcp',
+      state,
+    });
+    const getRes = await app.request(`/oauth/authorize?${authPageQuery.toString()}`);
+    expect(getRes.status).toBe(200);
+    const csp = getRes.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain('form-action');
+
+    const passcode = configStore.get().publicAuth.oauthPasscode;
+    const postRes = await app.request('/oauth/authorize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        response_type: 'code',
+        client_id: client.clientId,
+        redirect_uri: redirectUri,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        scope: 'mcp',
+        state,
+        passcode,
+      }).toString(),
+    });
+    expect(postRes.status).toBe(302);
+    const location = postRes.headers.get('location') ?? '';
+    const callbackUrl = new URL(location);
+    expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toBe(redirectUri);
+    expect(callbackUrl.searchParams.get('state')).toBe(state);
+    const code = callbackUrl.searchParams.get('code') ?? '';
+    expect(code.length).toBeGreaterThan(20);
+
+    const basicCredentials = Buffer.from(
+      `${encodeURIComponent(client.clientId)}:`,
+      'utf8',
+    ).toString('base64');
+    const tokenRes = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: `Basic ${basicCredentials}`,
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    expect(tokenRes.status).toBe(200);
+    const tokenBody = (await tokenRes.json()) as { access_token?: string; token_type?: string };
+    expect(tokenBody.token_type).toBe('Bearer');
+    expect(typeof tokenBody.access_token).toBe('string');
   });
 });
