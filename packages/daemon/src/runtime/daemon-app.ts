@@ -154,6 +154,7 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
         projectService,
         auditor,
         source: 'remote-coding-mcp',
+        getSkillRoots: () => configStore.get().skillRoots,
       },
       getTunnelPublicUrl: () => tunnelManager.getPublicUrl(),
       getExtraRemoteTools: remoteToolsBinding.getExtraRemoteTools,
