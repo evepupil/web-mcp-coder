@@ -41,6 +41,7 @@ import type {
   SkillTargetInfoSchema,
   SubagentAttachInputSchema,
   SubagentAttachResultSchema,
+  SubagentCapacitySnapshotSchema,
   SubagentConfigSchema,
   SubagentConversationMessageSchema,
   SubagentExecutionModeSchema,
@@ -49,12 +50,16 @@ import type {
   SubagentMessageRoleSchema,
   SubagentModelPreferenceSchema,
   SubagentPollResultSchema,
+  SubagentPrioritySchema,
+  SubagentProjectCapacityItemSchema,
   SubagentProviderStatusSchema,
   SubagentRunInputSchema,
   SubagentRunResultSchema,
   SubagentSessionSchema,
   SubagentSessionStatusSchema,
+  SubagentTabCapacityUsageSchema,
   SubagentToolChangeSchema,
+  SubagentWeightPoolUsageSchema,
   SubagentWindowModeSchema,
   ToolCallStatusSchema,
   ToolSourceSchema,
@@ -109,6 +114,11 @@ export type SubagentAttachInput = z.infer<typeof SubagentAttachInputSchema>;
 export type SubagentAttachResult = z.infer<typeof SubagentAttachResultSchema>;
 export type SubagentInspectInput = z.infer<typeof SubagentInspectInputSchema>;
 export type SubagentInspectResult = z.infer<typeof SubagentInspectResultSchema>;
+export type SubagentPriority = z.infer<typeof SubagentPrioritySchema>;
+export type SubagentWeightPoolUsage = z.infer<typeof SubagentWeightPoolUsageSchema>;
+export type SubagentTabCapacityUsage = z.infer<typeof SubagentTabCapacityUsageSchema>;
+export type SubagentProjectCapacityItem = z.infer<typeof SubagentProjectCapacityItemSchema>;
+export type SubagentCapacitySnapshot = z.infer<typeof SubagentCapacitySnapshotSchema>;
 
 export type PluginPanelMetricTone = z.infer<typeof PluginPanelMetricToneSchema>;
 export type PluginPanelMetric = z.infer<typeof PluginPanelMetricSchema>;

@@ -5,6 +5,7 @@ import {
   SubagentExecutionModeSchema,
   SubagentInspectInputSchema,
   SubagentModelPreferenceSchema,
+  SubagentPrioritySchema,
   SubagentRunInputSchema,
   SubagentSessionStatusSchema,
   SubagentWindowModeSchema,
@@ -35,6 +36,22 @@ const SUBAGENT_RUN_SHAPE = {
     .describe(
       '纯净模式（默认 false）：设为 true 时原样发送 prompt 正文，不注入任何远程编程 MCP 或本机项目权限约束指令头，适合纯云端沙箱/Google Drive/竞赛等无需改本机代码的任务（同会话后续续聊也会自动沿用）',
     ),
+  priority: SubagentPrioritySchema.optional().describe(
+    '容量池优先级：standard（默认标准池 40 权重）或 reserved（高优预留池 10 权重与保底物理标签页槽位）',
+  ),
+  ephemeral: z
+    .boolean()
+    .optional()
+    .describe(
+      '单轮临时会话（默认 false）：本轮完成后自动关闭浏览器标签页并释放并发槽位，保留回复供查询',
+    ),
+  weight: z
+    .number()
+    .int()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe('显式覆盖本轮并发权重消耗（默认 chat=1, task=4）'),
   async: z
     .boolean()
     .optional()
@@ -131,6 +148,7 @@ const SUBAGENT_LIST_SESSIONS_SHAPE = {
   status: SubagentSessionStatusSchema.optional().describe(
     '按会话状态筛选（idle / running / closed / error）',
   ),
+  priority: SubagentPrioritySchema.optional().describe('按容量池优先级筛选（standard / reserved）'),
 } satisfies z.ZodRawShape;
 
 const SUBAGENT_CLOSE_SESSION_SHAPE = {
@@ -141,10 +159,15 @@ const SUBAGENT_PROVIDER_STATUS_SHAPE = {
   verify: z.boolean().optional().describe('是否拉起受控浏览器实时验证网页登录状态，默认 false'),
 } satisfies z.ZodRawShape;
 
+const SUBAGENT_CAPACITY_SHAPE = {
+  sweep: z.boolean().optional().describe('查询前是否先执行一次 35 分钟僵死运行租约回收，默认 true'),
+} satisfies z.ZodRawShape;
+
 const PollSessionArgsSchema = z.object(SUBAGENT_POLL_SHAPE);
 const ListSessionsArgsSchema = z.object(SUBAGENT_LIST_SESSIONS_SHAPE);
 const CloseSessionArgsSchema = z.object(SUBAGENT_CLOSE_SESSION_SHAPE);
 const ProviderStatusArgsSchema = z.object(SUBAGENT_PROVIDER_STATUS_SHAPE);
+const CapacityArgsSchema = z.object(SUBAGENT_CAPACITY_SHAPE);
 
 function parseOrThrow<T>(schema: z.ZodType<T>, raw: Record<string, unknown>, label: string): T {
   const parsed = schema.safeParse(raw);
@@ -226,6 +249,9 @@ export function createSubagentMcpTools(service: SubagentService): PluginMcpToolD
         if (parsed.status !== undefined) {
           filter.status = parsed.status;
         }
+        if (parsed.priority !== undefined) {
+          filter.priority = parsed.priority;
+        }
         const sessions = await service.listSessions(filter);
         return { sessions };
       },
@@ -252,6 +278,19 @@ export function createSubagentMcpTools(service: SubagentService): PluginMcpToolD
           verifyLive: parsed.verify === true,
         });
         return { providers };
+      },
+    },
+    {
+      name: 'subagent_capacity',
+      description:
+        '查询子代理并发权重双池（standard 40 + reserved 10 = 50）、物理活跃标签页租约余量（默认上限 5、高优预留 2）与按项目在途占用快照。',
+      target: 'local',
+      inputSchema: SUBAGENT_CAPACITY_SHAPE,
+      async handler(args) {
+        const parsed = parseOrThrow(CapacityArgsSchema, args, 'subagent_capacity');
+        return await service.getCapacitySnapshot({
+          sweep: parsed.sweep !== false,
+        });
       },
     },
   ];

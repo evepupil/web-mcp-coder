@@ -6,6 +6,7 @@ import type {
   ProjectConfig,
   SubagentExecutionMode,
   SubagentModelPreference,
+  SubagentPriority,
   SubagentSession,
   SubagentSessionStatus,
 } from '@wmc/shared';
@@ -14,12 +15,16 @@ export interface PluginSessionFilter {
   provider?: string | undefined;
   projectAlias?: string | undefined;
   status?: SubagentSessionStatus | undefined;
+  priority?: SubagentPriority | undefined;
 }
 
 export interface PluginSessionPatch {
   mode?: SubagentExecutionMode | undefined;
   model?: SubagentModelPreference | undefined;
   pure?: boolean | undefined;
+  priority?: SubagentPriority | null | undefined;
+  ephemeral?: boolean | null | undefined;
+  weight?: number | null | undefined;
   conversationUrl?: string | null | undefined;
   title?: string | undefined;
   status?: SubagentSessionStatus | undefined;

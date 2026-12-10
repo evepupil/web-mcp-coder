@@ -10,6 +10,7 @@ import {
   type PluginPanelTableCell,
   SubagentAttachInputSchema,
   SubagentInspectInputSchema,
+  SubagentPrioritySchema,
   SubagentRunInputSchema,
   SubagentSessionStatusSchema,
   type SubagentWindowMode,
@@ -218,6 +219,18 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
         if (pure !== undefined) {
           normalized.pure = pure;
         }
+        const priority = readOptionalString(payload, 'priority');
+        if (priority !== undefined) {
+          normalized.priority = priority;
+        }
+        const ephemeral = readOptionalBoolean(payload, 'ephemeral');
+        if (ephemeral !== undefined) {
+          normalized.ephemeral = ephemeral;
+        }
+        const weight = readOptionalInt(payload, 'weight');
+        if (weight !== undefined) {
+          normalized.weight = weight;
+        }
         const asyncMode = readOptionalBoolean(payload, 'async');
         if (asyncMode !== undefined) {
           normalized.async = asyncMode;
@@ -354,6 +367,14 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
           }
           filter.status = parsedStatus.data;
         }
+        const rawPriority = readOptionalString(payload, 'priority');
+        if (rawPriority !== undefined) {
+          const parsedPriority = SubagentPrioritySchema.safeParse(rawPriority);
+          if (!parsedPriority.success) {
+            throw new WmcError('INVALID_ARGUMENT', `无效的会话优先级筛选值: "${rawPriority}"。`);
+          }
+          filter.priority = parsedPriority.data;
+        }
         const sessions = await service.listSessions(filter);
         return { sessions };
       }
@@ -378,6 +399,12 @@ export function createSubagentActionHandler(service: SubagentService): PluginAct
           verifyLive: verify === true,
         });
         return { providers };
+      }
+      case 'capacity': {
+        const sweep = readOptionalBoolean(payload, 'sweep');
+        return await service.getCapacitySnapshot({
+          sweep: sweep !== false,
+        });
       }
       case 'update_settings': {
         const patch = isPlainRecord(payload.settings) ? payload.settings : payload;

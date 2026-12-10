@@ -1,6 +1,8 @@
 import {
   type SubagentAttachResult,
   SubagentAttachResultSchema,
+  type SubagentCapacitySnapshot,
+  SubagentCapacitySnapshotSchema,
   type SubagentInspectResult,
   SubagentInspectResultSchema,
   type SubagentPollResult,
@@ -101,6 +103,52 @@ export function renderSubagentStatus(data: unknown): string {
       provider.profileDir,
     ]),
   );
+}
+
+function renderCapacityBody(snapshot: SubagentCapacitySnapshot): string {
+  const totalUsed = snapshot.standardPool.usedWeight + snapshot.reservedPool.usedWeight;
+  const entries: [string, string][] = [
+    ['总并发权重', `${totalUsed} / ${snapshot.maxTotalWeight}`],
+    [
+      '标准池 (standard)',
+      `已用 ${snapshot.standardPool.usedWeight} / ${snapshot.standardPool.maxWeight}（可用 ${snapshot.standardPool.availableWeight}）`,
+    ],
+    [
+      '高优预留池 (reserved)',
+      `已用 ${snapshot.reservedPool.usedWeight} / ${snapshot.reservedPool.maxWeight}（可用 ${snapshot.reservedPool.availableWeight}）`,
+    ],
+    [
+      '物理活跃标签页',
+      `已占 ${snapshot.tabs.activeTabs} / ${snapshot.tabs.maxConcurrentTabs}（高优预留 ${snapshot.tabs.reservedPriorityTabs}，标准可用 ${snapshot.tabs.availableStandardTabs}，预留可用 ${snapshot.tabs.availableReservedTabs}）`,
+    ],
+    ['运行中会话总数', String(snapshot.activeRunningSessions)],
+  ];
+
+  const sections: string[] = [formatKeyValue(entries)];
+  if (snapshot.byProject.length > 0) {
+    sections.push(
+      '',
+      '按项目与优先级在途占用:',
+      formatTable(
+        ['项目', '优先级', '运行会话', '占用权重'],
+        snapshot.byProject.map((item) => [
+          item.projectAlias,
+          item.priority,
+          String(item.sessions),
+          String(item.usedWeight),
+        ]),
+      ),
+    );
+  }
+  return sections.join('\n');
+}
+
+export function renderSubagentCapacity(data: unknown): string {
+  const parsed = SubagentCapacitySnapshotSchema.safeParse(data);
+  if (parsed.success) {
+    return renderCapacityBody(parsed.data);
+  }
+  return renderGenericActionResult(data);
 }
 
 export function renderSubagentSessions(data: unknown): string {

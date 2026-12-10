@@ -8,13 +8,18 @@ import type {
 import {
   type SubagentExecutionMode,
   type SubagentModelPreference,
+  type SubagentPriority,
+  SubagentPrioritySchema,
   type SubagentSession,
   SubagentSessionSchema,
   type SubagentSessionStatus,
+  WmcError,
 } from '@wmc/shared';
+import { ensureSubagentSessionColumns } from './database.js';
 import {
   type SqlParam,
   isSqlRecord,
+  readSqlNullableNumber,
   readSqlNullableString,
   readSqlNumber,
   readSqlString,
@@ -22,7 +27,8 @@ import {
 
 const SESSION_COLUMNS = `
   session_id, provider, project_alias, mode, model, pure, conversation_url, title,
-  status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply
+  status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply,
+  priority, ephemeral, weight
 `;
 
 const DEFAULT_STALE_RUNNING_ERROR = '守护进程重启导致运行中会话中断';
@@ -34,6 +40,9 @@ export interface CreateSessionInput {
   mode?: SubagentExecutionMode | undefined;
   model?: SubagentModelPreference | undefined;
   pure?: boolean | undefined;
+  priority?: SubagentPriority | undefined;
+  ephemeral?: boolean | undefined;
+  weight?: number | null | undefined;
   conversationUrl?: string | null | undefined;
   title?: string | undefined;
   status?: SubagentSessionStatus | undefined;
@@ -77,10 +86,30 @@ function toModelPreference(value: string): SubagentModelPreference {
   }
 }
 
+function toSessionPriority(value: string | null): SubagentPriority | undefined {
+  switch (value) {
+    case 'standard':
+    case 'reserved':
+      return value;
+    default:
+      return undefined;
+  }
+}
+
+function toSessionWeight(value: number | null): number | undefined {
+  if (value === null || !Number.isInteger(value) || value < 1 || value > 500) {
+    return undefined;
+  }
+  return value;
+}
+
 function mapSessionRow(raw: unknown): SubagentSession | null {
   if (!isSqlRecord(raw)) {
     return null;
   }
+  const priority = toSessionPriority(readSqlNullableString(raw, 'priority'));
+  const rawEphemeral = readSqlNullableNumber(raw, 'ephemeral');
+  const weight = toSessionWeight(readSqlNullableNumber(raw, 'weight'));
   return {
     sessionId: readSqlString(raw, 'session_id'),
     provider: readSqlString(raw, 'provider'),
@@ -97,6 +126,9 @@ function mapSessionRow(raw: unknown): SubagentSession | null {
     lastError: readSqlNullableString(raw, 'last_error'),
     progressText: readSqlNullableString(raw, 'progress_text'),
     lastReply: readSqlNullableString(raw, 'last_reply'),
+    ...(priority !== undefined ? { priority } : {}),
+    ...(rawEphemeral !== null ? { ephemeral: rawEphemeral === 1 } : {}),
+    ...(weight !== undefined ? { weight } : {}),
   };
 }
 
@@ -105,6 +137,7 @@ export class SessionStore implements PluginSessionStorePort {
 
   public constructor(db: DatabaseSync) {
     this.db = db;
+    ensureSubagentSessionColumns(this.db);
   }
 
   public async list(filter?: PluginSessionFilter): Promise<SubagentSession[]> {
@@ -122,6 +155,14 @@ export class SessionStore implements PluginSessionStorePort {
     if (filter?.status !== undefined) {
       conditions.push('status = ?');
       params.push(filter.status);
+    }
+    if (filter?.priority !== undefined) {
+      if (filter.priority === 'standard') {
+        conditions.push("(priority = 'standard' OR priority IS NULL)");
+      } else {
+        conditions.push('priority = ?');
+        params.push(filter.priority);
+      }
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -174,14 +215,18 @@ export class SessionStore implements PluginSessionStorePort {
       lastError: input.lastError ?? null,
       progressText: input.progressText ?? null,
       lastReply: input.lastReply ?? null,
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      ...(input.ephemeral !== undefined ? { ephemeral: input.ephemeral } : {}),
+      ...(input.weight !== undefined && input.weight !== null ? { weight: input.weight } : {}),
     });
 
     this.db
       .prepare(
         `INSERT INTO subagent_sessions (
            session_id, provider, project_alias, mode, model, pure, conversation_url, title,
-           status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           status, turn_count, created_at, last_active_at, last_error, progress_text, last_reply,
+           priority, ephemeral, weight
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         session.sessionId,
@@ -199,6 +244,9 @@ export class SessionStore implements PluginSessionStorePort {
         session.lastError,
         session.progressText,
         session.lastReply,
+        session.priority ?? null,
+        session.ephemeral !== undefined ? (session.ephemeral ? 1 : 0) : null,
+        session.weight ?? null,
       );
 
     return session;
@@ -222,6 +270,36 @@ export class SessionStore implements PluginSessionStorePort {
     if (patch.pure !== undefined) {
       assignments.push('pure = ?');
       params.push(patch.pure ? 1 : 0);
+    }
+    if (patch.priority !== undefined) {
+      assignments.push('priority = ?');
+      if (patch.priority === null) {
+        params.push(null);
+      } else {
+        const parsedPriority = SubagentPrioritySchema.safeParse(patch.priority);
+        if (!parsedPriority.success) {
+          throw new WmcError(
+            'INVALID_ARGUMENT',
+            `Invalid session priority: ${String(patch.priority)}`,
+          );
+        }
+        params.push(parsedPriority.data);
+      }
+    }
+    if (patch.ephemeral !== undefined) {
+      assignments.push('ephemeral = ?');
+      params.push(patch.ephemeral === null ? null : patch.ephemeral ? 1 : 0);
+    }
+    if (patch.weight !== undefined) {
+      assignments.push('weight = ?');
+      if (patch.weight === null) {
+        params.push(null);
+      } else {
+        if (!Number.isInteger(patch.weight) || patch.weight < 1 || patch.weight > 500) {
+          throw new WmcError('INVALID_ARGUMENT', `Invalid session weight: ${String(patch.weight)}`);
+        }
+        params.push(patch.weight);
+      }
     }
     if (patch.conversationUrl !== undefined) {
       assignments.push('conversation_url = ?');

@@ -80,7 +80,10 @@ const MIGRATION_STATEMENTS: readonly string[] = [
     last_active_at TEXT NOT NULL,
     last_error TEXT,
     progress_text TEXT,
-    last_reply TEXT
+    last_reply TEXT,
+    priority TEXT,
+    ephemeral INTEGER,
+    weight INTEGER
   )`,
   `CREATE INDEX IF NOT EXISTS idx_subagent_sessions_provider
     ON subagent_sessions (provider)`,
@@ -99,15 +102,21 @@ const SUBAGENT_SESSION_EXTRA_COLUMNS: readonly {
   { name: 'pure', definition: 'INTEGER NOT NULL DEFAULT 0' },
   { name: 'progress_text', definition: 'TEXT' },
   { name: 'last_reply', definition: 'TEXT' },
+  { name: 'priority', definition: 'TEXT' },
+  { name: 'ephemeral', definition: 'INTEGER' },
+  { name: 'weight', definition: 'INTEGER' },
 ];
 
 /**
  * 为既有旧版 SQLite 数据库幂等补齐 subagent_sessions 新增列，确保升级零停机、不丢历史会话。
  */
-function ensureSubagentSessionColumns(db: DatabaseSync): void {
+export function ensureSubagentSessionColumns(db: DatabaseSync): void {
   const rows = db.prepare('PRAGMA table_info(subagent_sessions)').all() as Array<{
     readonly name?: unknown;
   }>;
+  if (rows.length === 0) {
+    return;
+  }
   const existingNames = new Set(
     rows
       .map((row) => (typeof row.name === 'string' ? row.name : ''))
@@ -119,6 +128,9 @@ function ensureSubagentSessionColumns(db: DatabaseSync): void {
       db.exec(`ALTER TABLE subagent_sessions ADD COLUMN ${column.name} ${column.definition}`);
     }
   }
+
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_subagent_sessions_priority
+    ON subagent_sessions (priority)`);
 }
 
 export function openWmcDatabase(sqlitePath: string): DatabaseSync {

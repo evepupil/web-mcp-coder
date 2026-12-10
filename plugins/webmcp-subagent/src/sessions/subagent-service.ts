@@ -4,11 +4,14 @@ import {
   DEFAULT_SUBAGENT_CONFIG,
   type SubagentAttachInput,
   type SubagentAttachResult,
+  type SubagentCapacitySnapshot,
   type SubagentConfig,
   SubagentConfigSchema,
+  type SubagentExecutionMode,
   type SubagentInspectInput,
   type SubagentInspectResult,
   type SubagentPollResult,
+  type SubagentPriority,
   type SubagentProviderStatus,
   type SubagentRunInput,
   SubagentRunInputSchema,
@@ -25,6 +28,7 @@ import {
 } from '../browser/index.js';
 import { PROFILES_DIR_NAME, WEBMCP_SUBAGENT_PLUGIN_ID } from '../constants.js';
 import type { ProviderRegistry, WebProvider } from '../providers/index.js';
+import { CapacityGate } from './capacity-gate.js';
 import { formatZodIssues, hasPersistedBrowserProfile } from './helpers.js';
 import { attachExistingSession, inspectSubagentSession } from './session-import.js';
 import { SessionTaskQueue } from './session-pool.js';
@@ -39,6 +43,7 @@ export interface SubagentServiceOptions {
   readonly providers: ProviderRegistry;
   readonly browserPool?: ManagedBrowserPool | undefined;
   readonly taskQueue?: SessionTaskQueue | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 export interface LoginProviderResult {
@@ -60,13 +65,14 @@ interface ProviderLoginCacheEntry {
 }
 
 /**
- * 网页子代理核心编排服务：串联 Provider 注册表、受控浏览器池、会话串行队列与本机活动日志归集。
+ * 网页子代理核心编排服务：串联 Provider 注册表、受控浏览器池、会话串行队列、并发租约闸门与本机活动日志归集。
  */
 export class SubagentService {
   private readonly ctx: PluginRuntimeContext;
   private readonly providers: ProviderRegistry;
   private readonly browserPool: ManagedBrowserPool;
   private readonly taskQueue: SessionTaskQueue;
+  private readonly capacityGate: CapacityGate;
   private readonly loginStatusCache = new Map<string, ProviderLoginCacheEntry>();
   private readonly completedTurnMeta = new Map<string, CompletedTurnMeta>();
   private readonly runningTurnStartMs = new Map<string, number>();
@@ -76,6 +82,15 @@ export class SubagentService {
     this.providers = options.providers;
     this.browserPool = options.browserPool ?? new ManagedBrowserPool();
     this.taskQueue = options.taskQueue ?? new SessionTaskQueue();
+    this.capacityGate = new CapacityGate({
+      ctx: this.ctx,
+      getConfig: () => this.getConfig(),
+      onCloseStalePage: async (providerId, sessionId) => {
+        await this.browserPool.closeSessionPage(providerId, sessionId);
+      },
+      onSessionsChanged: () => this.broadcastSessions(),
+      now: options.now,
+    });
   }
 
   public async getConfig(): Promise<SubagentConfig> {
@@ -100,6 +115,13 @@ export class SubagentService {
     this.browserPool.setIdleTimeoutMs(nextConfig.idleTimeoutMs);
     this.emitPluginUpdated();
     return nextConfig;
+  }
+
+  public async getCapacitySnapshot(options?: {
+    readonly sweep?: boolean | undefined;
+    readonly nowMs?: number | undefined;
+  }): Promise<SubagentCapacitySnapshot> {
+    return await this.capacityGate.getSnapshot(options);
   }
 
   public async getProviderStatuses(options?: {
@@ -187,22 +209,105 @@ export class SubagentService {
     const config = await this.getConfig();
     const browser = await this.requireBrowser(config);
     const windowMode: SubagentWindowMode = input.windowMode ?? config.windowMode;
-    const { session, provider, mode, model, pure } = await resolveOrCreateSession({
-      ctx: this.ctx,
-      input,
-      config,
-      resolveProvider: (providerId) => this.resolveProvider(providerId),
-      onSessionsChanged: () => this.broadcastSessions(),
+
+    let preResolvedPriority: SubagentPriority = input.priority ?? 'standard';
+    let preResolvedMode: SubagentExecutionMode = input.mode ?? config.defaultMode;
+    let preResolvedProvider = this.resolveProvider(input.provider ?? config.defaultProvider);
+
+    if (input.sessionId !== undefined) {
+      const existing = await this.ctx.sessions.get(input.sessionId);
+      if (existing === null) {
+        throw new WmcError('INVALID_ARGUMENT', `未找到会话 "${input.sessionId}"。`);
+      }
+      if (existing.status === 'closed') {
+        throw new WmcError('INVALID_ARGUMENT', `会话 "${input.sessionId}" 已关闭，请新建会话。`);
+      }
+      if (existing.ephemeral === true) {
+        throw new WmcError(
+          'INVALID_ARGUMENT',
+          `会话 "${input.sessionId}" 为一次性临时会话（ephemeral），不支持复用，请新建会话。`,
+        );
+      }
+      if (existing.projectAlias !== input.project) {
+        throw new WmcError(
+          'INVALID_ARGUMENT',
+          `会话 "${input.sessionId}" 绑定于项目 "${existing.projectAlias}"，不能跨项目复用至 "${input.project}"。`,
+        );
+      }
+      if (input.provider !== undefined && existing.provider !== input.provider) {
+        throw new WmcError(
+          'INVALID_ARGUMENT',
+          `会话 "${input.sessionId}" 绑定于 Provider "${existing.provider}"，与参数 "${input.provider}" 冲突。`,
+        );
+      }
+      if (input.mode !== undefined && existing.mode !== input.mode) {
+        throw new WmcError(
+          'INVALID_ARGUMENT',
+          `会话 "${input.sessionId}" 创建时为 "${existing.mode}" 模式，无法在既有会话中切换为 "${input.mode}" 模式，请新建会话。`,
+        );
+      }
+      preResolvedProvider = this.resolveProvider(existing.provider);
+      preResolvedPriority = input.priority ?? existing.priority ?? 'standard';
+      preResolvedMode = existing.mode;
+
+      const previewAsync = input.async ?? preResolvedMode === 'task';
+      if (previewAsync && this.taskQueue.isSessionBusy(existing.sessionId)) {
+        throw new WmcError(
+          'SUBAGENT_BUSY',
+          `会话 "${existing.sessionId}" 正在执行任务，请先调用 subagent_poll 等待完成或新建会话。`,
+        );
+      }
+    }
+
+    const lease = await this.capacityGate.acquireLease({
+      projectAlias: project.alias,
+      provider: preResolvedProvider.id,
+      priority: preResolvedPriority,
+      mode: preResolvedMode,
+      weight: input.weight,
+      existingSessionId: input.sessionId,
     });
 
-    // task（Work 沙箱）模式默认走异步派发防超时阻塞；chat 模式默认同步等待，均可由 input.async 显式覆盖
+    let resolved: Awaited<ReturnType<typeof resolveOrCreateSession>>;
+    try {
+      resolved = await resolveOrCreateSession({
+        ctx: this.ctx,
+        input,
+        config,
+        resolvedWeight: input.weight !== undefined ? lease.weight : undefined,
+        resolveProvider: (providerId) => this.resolveProvider(providerId),
+        onSessionsChanged: () => this.broadcastSessions(),
+      });
+      lease.bindSessionId(resolved.session.sessionId);
+    } catch (error: unknown) {
+      lease.release();
+      throw error;
+    }
+
+    const { session, provider, mode, model, pure, priority, ephemeral } = resolved;
     const asyncMode = input.async ?? mode === 'task';
+
+    const finalizeTurnCleanup = async (): Promise<void> => {
+      this.runningTurnStartMs.delete(session.sessionId);
+      try {
+        if (ephemeral) {
+          await this.closeSession(session.sessionId, {
+            allowBusy: true,
+            preserveTurnMeta: true,
+          });
+        }
+      } catch {
+        // Ensure capacity lease is always released even if page close throws
+      } finally {
+        lease.release();
+      }
+    };
 
     if (!asyncMode) {
       this.runningTurnStartMs.set(session.sessionId, performance.now());
-      try {
-        return await this.taskQueue.enqueue(session.sessionId, async () => {
-          return await executeSubagentTurn({
+      return await this.taskQueue.enqueue(session.sessionId, async () => {
+        try {
+          const result = await executeSubagentTurn({
             ctx: this.ctx,
             browserPool: this.browserPool,
             sessionId: session.sessionId,
@@ -213,6 +318,9 @@ export class SubagentService {
             mode,
             model,
             pure,
+            priority,
+            ephemeral,
+            weight: lease.weight,
             windowMode,
             browser,
             config,
@@ -224,13 +332,15 @@ export class SubagentService {
             },
             onSessionsChanged: () => this.broadcastSessions(),
           });
-        });
-      } finally {
-        this.runningTurnStartMs.delete(session.sessionId);
-      }
+          return ephemeral ? { ...result, status: 'closed' as const } : result;
+        } finally {
+          await finalizeTurnCleanup();
+        }
+      });
     }
 
     if (this.taskQueue.isSessionBusy(session.sessionId)) {
+      lease.release();
       throw new WmcError(
         'SUBAGENT_BUSY',
         `会话 "${session.sessionId}" 正在执行任务，请先调用 subagent_poll 等待完成或新建会话。`,
@@ -254,7 +364,7 @@ export class SubagentService {
 
     const backgroundExecution = this.taskQueue.enqueue(session.sessionId, async () => {
       try {
-        return await executeSubagentTurn({
+        const completed = await executeSubagentTurn({
           ctx: this.ctx,
           browserPool: this.browserPool,
           sessionId: session.sessionId,
@@ -265,6 +375,9 @@ export class SubagentService {
           mode,
           model,
           pure,
+          priority,
+          ephemeral,
+          weight: lease.weight,
           windowMode,
           browser,
           config,
@@ -282,8 +395,9 @@ export class SubagentService {
           },
           onSessionsChanged: () => this.broadcastSessions(),
         });
+        return ephemeral ? { ...completed, status: 'closed' as const } : completed;
       } finally {
-        this.runningTurnStartMs.delete(session.sessionId);
+        await finalizeTurnCleanup();
       }
     });
 
@@ -317,6 +431,9 @@ export class SubagentService {
       conversationUrl: submitted.conversationUrl,
       durationMs: Math.max(0, Math.round(performance.now() - dispatchStart)),
       toolChanges: [],
+      priority,
+      ephemeral,
+      weight: lease.weight,
     };
   }
 
@@ -356,6 +473,7 @@ export class SubagentService {
       session.status === 'running' && runningStart !== undefined
         ? Math.max(0, Math.round(performance.now() - runningStart))
         : (completedMeta?.durationMs ?? null);
+    const activeWeight = this.capacityGate.getActiveSessionWeight(trimmedId) ?? session.weight;
 
     return {
       sessionId: session.sessionId,
@@ -374,6 +492,9 @@ export class SubagentService {
       durationMs,
       toolChanges: completedMeta !== undefined ? [...completedMeta.toolChanges] : [],
       lastActiveAt: session.lastActiveAt,
+      ...(session.priority !== undefined ? { priority: session.priority } : {}),
+      ...(session.ephemeral !== undefined ? { ephemeral: session.ephemeral } : {}),
+      ...(activeWeight !== undefined ? { weight: activeWeight } : {}),
     };
   }
 
@@ -391,7 +512,13 @@ export class SubagentService {
     return await this.ctx.sessions.list(filter);
   }
 
-  public async closeSession(sessionId: string): Promise<SubagentSession> {
+  public async closeSession(
+    sessionId: string,
+    options?: {
+      readonly allowBusy?: boolean | undefined;
+      readonly preserveTurnMeta?: boolean | undefined;
+    },
+  ): Promise<SubagentSession> {
     const trimmedId = sessionId.trim();
     if (trimmedId.length === 0) {
       throw new WmcError('INVALID_ARGUMENT', 'sessionId 不能为空。');
@@ -401,12 +528,15 @@ export class SubagentService {
     if (existing === null) {
       throw new WmcError('INVALID_ARGUMENT', `未找到会话 "${trimmedId}"。`);
     }
-    if (this.taskQueue.isSessionBusy(trimmedId)) {
+    if (this.taskQueue.isSessionBusy(trimmedId) && options?.allowBusy !== true) {
       throw new WmcError('SUBAGENT_BUSY', `会话 "${trimmedId}" 正在执行任务，无法关闭。`);
     }
 
     await this.browserPool.closeSessionPage(existing.provider, trimmedId);
-    this.completedTurnMeta.delete(trimmedId);
+    this.capacityGate.releaseSessionLease(trimmedId);
+    if (options?.preserveTurnMeta !== true) {
+      this.completedTurnMeta.delete(trimmedId);
+    }
     this.runningTurnStartMs.delete(trimmedId);
     const updated = await this.ctx.sessions.update(trimmedId, {
       status: 'closed',

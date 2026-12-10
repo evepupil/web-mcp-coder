@@ -1,4 +1,12 @@
 export {
+  type AcquireCapacityLeaseRequest,
+  type AcquiredCapacityLease,
+  CapacityGate,
+  type CapacityGateOptions,
+  type CapacityRejectionReason,
+  resolveSessionWeight,
+} from './capacity-gate.js';
+export {
   extractToolChangesFromLogs,
   formatSubagentResultSummary,
   formatZodIssues,

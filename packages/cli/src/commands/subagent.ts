@@ -5,6 +5,8 @@ import {
   SubagentModelPreferenceSchema,
   type SubagentPollResult,
   SubagentPollResultSchema,
+  type SubagentPriority,
+  SubagentPrioritySchema,
   type SubagentWindowMode,
   WmcError,
 } from '@wmc/shared';
@@ -13,6 +15,7 @@ import { printJsonOrText } from '../formatters/output.js';
 import {
   renderGenericActionResult,
   renderSubagentAttachResult,
+  renderSubagentCapacity,
   renderSubagentInspectResult,
   renderSubagentPollResult,
   renderSubagentRunResult,
@@ -46,6 +49,9 @@ interface SubagentRunOptions {
   readonly mode?: string | undefined;
   readonly model?: string | undefined;
   readonly pure?: boolean | undefined;
+  readonly priority?: string | undefined;
+  readonly ephemeral?: boolean | undefined;
+  readonly weight?: string | undefined;
   readonly async?: boolean | undefined;
   readonly sync?: boolean | undefined;
   readonly headed?: boolean | undefined;
@@ -85,6 +91,18 @@ interface SubagentSessionsOptions {
   readonly project?: string | undefined;
   readonly provider?: string | undefined;
   readonly status?: string | undefined;
+  readonly priority?: string | undefined;
+}
+
+function parsePriorityOption(raw: string | undefined): SubagentPriority | undefined {
+  if (raw === undefined || raw.trim().length === 0) {
+    return undefined;
+  }
+  const parsed = SubagentPrioritySchema.safeParse(raw.trim().toLowerCase());
+  if (!parsed.success) {
+    throw new WmcError('INVALID_ARGUMENT', `--priority 仅支持 standard 或 reserved，收到 "${raw}"`);
+  }
+  return parsed.data;
 }
 
 function parseExecutionMode(raw: string | undefined): SubagentExecutionMode | undefined {
@@ -137,6 +155,17 @@ export function registerSubagentCommand(program: Command): void {
     });
 
   subagent
+    .command('capacity')
+    .description('查看子代理并发权重双池（40+10）、活跃标签页余量与按项目在途占用快照')
+    .action(async (_options: Record<string, unknown>, command: Command) => {
+      const asJson = isJsonOutput(command);
+      const { client } = await connectDaemon();
+      const result = await client.invokePluginAction<unknown>(SUBAGENT_PLUGIN_ID, 'capacity', {});
+
+      printJsonOrText(result, asJson, () => renderSubagentCapacity(result));
+    });
+
+  subagent
     .command('login')
     .description('拉起原生有头浏览器完成网页端账号登录初始化')
     .option('-p, --provider <id>', '目标网页 Provider（默认 gemini-web）', DEFAULT_PROVIDER)
@@ -162,6 +191,9 @@ export function registerSubagentCommand(program: Command): void {
     .option('--model <model>', '网页模型档位（default / auto / hydrogen / neon / carbon）')
     .option('--pure', '纯净模式：原样发送任务正文，不注入远程编程 MCP 与项目约束指令头')
     .option('--no-pure', '关闭纯净模式，恢复注入远程编程 MCP 约束指令头')
+    .option('--priority <priority>', '容量池优先级（standard / reserved）')
+    .option('--ephemeral', '单轮临时会话：完成后自动关闭浏览器标签页并释放槽位')
+    .option('--weight <n>', '显式覆盖本轮并发权重消耗（默认 chat=1, task=4）')
     .option('--async', '提交后立即返回 sessionId，配合 wmc subagent poll 查询结果')
     .option('--sync', '强制同步等待任务执行完成后返回')
     .option('--headed', '本次任务以有头浏览器窗口运行')
@@ -178,6 +210,11 @@ export function registerSubagentCommand(program: Command): void {
         options.headed === true ? 'headed' : options.headless === true ? 'headless' : undefined;
       const mode = parseExecutionMode(options.mode);
       const model = parseModelPreference(options.model);
+      const priority = parsePriorityOption(options.priority);
+      const weight =
+        options.weight !== undefined
+          ? parsePositiveIntOption(options.weight, '--weight', { min: 1, max: 500 })
+          : undefined;
 
       const payload: Record<string, unknown> = {
         project: options.project.trim(),
@@ -196,6 +233,15 @@ export function registerSubagentCommand(program: Command): void {
       const explicitPure = readExplicitBooleanOption(command, 'pure');
       if (explicitPure !== undefined) {
         payload.pure = explicitPure;
+      }
+      if (priority !== undefined) {
+        payload.priority = priority;
+      }
+      if (options.ephemeral === true) {
+        payload.ephemeral = true;
+      }
+      if (weight !== undefined) {
+        payload.weight = weight;
       }
       if (options.async === true) {
         payload.async = true;
@@ -399,6 +445,7 @@ export function registerSubagentCommand(program: Command): void {
     .option('--project <alias>', '按项目别名筛选')
     .option('-p, --provider <id>', '按 Provider 筛选')
     .option('--status <status>', '按会话状态筛选（idle | running | closed | error）')
+    .option('--priority <priority>', '按容量池优先级筛选（standard | reserved）')
     .action(async (options: SubagentSessionsOptions, command: Command) => {
       const payload: Record<string, unknown> = {};
       if (options.project !== undefined && options.project.trim().length > 0) {
@@ -409,6 +456,10 @@ export function registerSubagentCommand(program: Command): void {
       }
       if (options.status !== undefined && options.status.trim().length > 0) {
         payload.status = options.status.trim();
+      }
+      const priority = parsePriorityOption(options.priority);
+      if (priority !== undefined) {
+        payload.priority = priority;
       }
 
       const asJson = isJsonOutput(command);

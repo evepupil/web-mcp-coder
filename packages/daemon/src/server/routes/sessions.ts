@@ -1,5 +1,5 @@
 import type { PluginSessionFilter } from '@wmc/plugin-sdk';
-import { SubagentSessionStatusSchema, WmcError } from '@wmc/shared';
+import { SubagentPrioritySchema, SubagentSessionStatusSchema, WmcError } from '@wmc/shared';
 import { Hono } from 'hono';
 import type { DaemonEventBus, SessionStore } from '../../storage/index.js';
 import { handleRouteError, readTrimmedQuery } from './helpers.js';
@@ -33,6 +33,15 @@ export function createSessionsRouter(deps: SessionsRouteDeps): Hono {
         throw new WmcError('INVALID_ARGUMENT', `无效的会话状态筛选值: ${rawStatus}`);
       }
       filter.status = parsedStatus.data;
+    }
+
+    const rawPriority = readTrimmedQuery(c, 'priority');
+    if (rawPriority !== undefined) {
+      const parsedPriority = SubagentPrioritySchema.safeParse(rawPriority);
+      if (!parsedPriority.success) {
+        throw new WmcError('INVALID_ARGUMENT', `无效的会话优先级筛选值: ${rawPriority}`);
+      }
+      filter.priority = parsedPriority.data;
     }
 
     const sessions = await deps.sessionStore.list(filter);
