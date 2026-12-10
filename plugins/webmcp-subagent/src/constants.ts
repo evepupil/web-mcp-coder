@@ -9,14 +9,17 @@ export const GEMINI_WEB_URL = 'https://gemini.google.com/app';
 export const PROFILES_DIR_NAME = 'profiles';
 
 // 网页对话自动化轮询与页面等待基线（毫秒）
-export const DEFAULT_POLL_INTERVAL_MS = 600;
-export const DEFAULT_STABLE_POLL_COUNT = 3;
+export const DEFAULT_POLL_INTERVAL_MS = 250;
+export const DEFAULT_STABLE_POLL_COUNT = 2;
+export const DEFAULT_WARM_POOL_SIZE = 2;
+export const MAX_WARM_POOL_TOTAL_PAGES = 7;
+export const DEFAULT_TAB_IDLE_RELEASE_MS = 180_000;
 export const DEFAULT_EDITOR_READY_TIMEOUT_MS = 20_000;
 export const DEFAULT_LOGIN_CHECK_TIMEOUT_MS = 10_000;
 export const DEFAULT_NAVIGATION_TIMEOUT_MS = 45_000;
 export const DEFAULT_HISTORY_LOAD_TIMEOUT_MS = 8_000;
-export const DEFAULT_SEND_BUTTON_WAIT_MS = 2_500;
-export const DEFAULT_SUBMIT_CONFIRM_TIMEOUT_MS = 2_500;
+export const DEFAULT_SEND_BUTTON_WAIT_MS = 4_000;
+export const DEFAULT_SUBMIT_CONFIRM_TIMEOUT_MS = 12_000;
 export const DEFAULT_SUBMIT_MAX_ATTEMPTS = 3;
 
 export const DEFAULT_VIEWPORT = {
