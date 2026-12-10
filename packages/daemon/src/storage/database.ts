@@ -88,6 +88,56 @@ const MIGRATION_STATEMENTS: readonly string[] = [
     ON subagent_sessions (project_alias)`,
   `CREATE INDEX IF NOT EXISTS idx_subagent_sessions_last_active_at
     ON subagent_sessions (last_active_at DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS boards (
+    id TEXT PRIMARY KEY,
+    project_alias TEXT NOT NULL,
+    title TEXT NOT NULL,
+    goal TEXT NOT NULL DEFAULT '',
+    workflow_key TEXT,
+    scope_paths_json TEXT NOT NULL DEFAULT '[]',
+    threads_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'active',
+    next_seq INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_boards_project_status
+    ON boards (project_alias, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_boards_project_workflow
+    ON boards (project_alias, workflow_key, status)`,
+
+  `CREATE TABLE IF NOT EXISTS board_tasks (
+    id TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL,
+    thread TEXT NOT NULL DEFAULT 'main',
+    title TEXT NOT NULL,
+    assignee TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    exclusive_paths_json TEXT NOT NULL DEFAULT '[]',
+    summary TEXT NOT NULL DEFAULT '',
+    review_rounds INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_board_tasks_board_status
+    ON board_tasks (board_id, status)`,
+
+  `CREATE TABLE IF NOT EXISTS board_messages (
+    board_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'main',
+    sender TEXT NOT NULL,
+    mentions_json TEXT NOT NULL DEFAULT '[]',
+    kind TEXT NOT NULL DEFAULT 'update',
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (board_id, seq),
+    FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_board_messages_board_channel
+    ON board_messages (board_id, channel, seq)`,
 ];
 
 const SUBAGENT_SESSION_EXTRA_COLUMNS: readonly {

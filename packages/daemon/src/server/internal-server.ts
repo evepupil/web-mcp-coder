@@ -1,6 +1,7 @@
 import type { DaemonRuntimeInfo } from '@wmc/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import type { BoardService } from '../board/index.js';
 import { handleLocalMcpWebRequest } from '../local-mcp/index.js';
 import type { ToolAuditor } from '../logging/index.js';
 import type { PluginHost } from '../plugins/index.js';
@@ -16,6 +17,7 @@ import type {
 import type { TunnelManager } from '../tunnel/index.js';
 import {
   createAuthRouter,
+  createBoardRouter,
   createHealthRouter,
   createLogsRouter,
   createOverviewRouter,
@@ -41,6 +43,7 @@ export interface InternalServerDeps {
   readonly tunnelManager: TunnelManager;
   readonly pluginHost: PluginHost;
   readonly auditor: ToolAuditor;
+  readonly boardService?: BoardService | undefined;
   readonly onShutdown: () => Promise<void> | void;
   readonly eventBus?: DaemonEventBus | undefined;
   readonly webUiDistDir?: string | undefined;
@@ -103,12 +106,16 @@ export function createInternalServerApp(deps: InternalServerDeps): Hono {
     }),
   );
   app.route('/api', createSkillRouter({ pluginHost: deps.pluginHost }));
+  if (deps.boardService !== undefined) {
+    app.route('/api', createBoardRouter({ boardService: deps.boardService }));
+  }
 
   app.all('/local-mcp', (c) =>
     handleLocalMcpWebRequest(c.req.raw, {
       pluginHost: deps.pluginHost,
       auditor: deps.auditor,
       projectService: deps.projectService,
+      boardService: deps.boardService,
     }),
   );
 

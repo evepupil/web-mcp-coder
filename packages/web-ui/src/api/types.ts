@@ -12,6 +12,7 @@ export type NavPageId =
   | 'logs'
   | 'projects'
   | 'tunnel'
+  | 'board'
   | 'subagents'
   | 'plugins'
   | 'settings';

@@ -1,4 +1,5 @@
 export { type AuthRouteDeps, createAuthRouter } from './auth.js';
+export { type BoardRouteDeps, createBoardRouter } from './board.js';
 export { type HealthRouteDeps, createHealthRouter } from './health.js';
 export {
   type RouteErrorHttpStatus,

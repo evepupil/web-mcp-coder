@@ -45,6 +45,16 @@ export const DaemonWsEventSchema = z.discriminatedUnion('type', [
     }),
   }),
   z.object({
+    type: z.literal('board_updated'),
+    timestamp: z.string().min(1),
+    data: z.object({
+      boardId: z.string().min(1),
+      projectAlias: z.string().min(1),
+      reason: z.enum(['board', 'task', 'message', 'stall']),
+      lastSeq: z.number().int().nonnegative(),
+    }),
+  }),
+  z.object({
     type: z.literal('heartbeat'),
     timestamp: z.string().min(1),
   }),
