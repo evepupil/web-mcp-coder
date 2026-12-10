@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bot,
   FolderKanban,
+  LayoutList,
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
@@ -40,6 +41,8 @@ function renderNavIcon(pageId: NavPageId): ReactNode {
       return <BarChart3 {...iconProps} />;
     case 'logs':
       return <ScrollText {...iconProps} />;
+    case 'board':
+      return <LayoutList {...iconProps} />;
     case 'subagents':
       return <Bot {...iconProps} />;
     case 'plugins':

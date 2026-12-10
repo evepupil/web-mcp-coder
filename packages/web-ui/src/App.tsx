@@ -18,6 +18,7 @@ import {
   useTheme,
 } from './api';
 import { AppShell } from './components/layout';
+import { BoardPage } from './features/board/BoardPage';
 import { LogsPage } from './features/logs/LogsPage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { PluginsPage } from './features/plugins/PluginsPage';
@@ -31,6 +32,7 @@ interface RefreshCounters {
   readonly logs: number;
   readonly projects: number;
   readonly tunnel: number;
+  readonly board: number;
   readonly subagents: number;
   readonly plugins: number;
   readonly settings: number;
@@ -41,6 +43,7 @@ const INITIAL_COUNTERS: RefreshCounters = {
   logs: 0,
   projects: 0,
   tunnel: 0,
+  board: 0,
   subagents: 0,
   plugins: 0,
   settings: 0,
@@ -186,6 +189,9 @@ export function App() {
             plugins: prev.plugins + 1,
           }));
           break;
+        case 'board_updated':
+          setCounters((prev) => ({ ...prev, board: prev.board + 1 }));
+          break;
         case 'heartbeat':
           break;
       }
@@ -202,6 +208,7 @@ export function App() {
       logs: prev.logs + 1,
       projects: prev.projects + 1,
       tunnel: prev.tunnel + 1,
+      board: prev.board + 1,
       subagents: prev.subagents + 1,
       plugins: prev.plugins + 1,
       settings: prev.settings + 1,
@@ -260,6 +267,9 @@ export function App() {
           refreshSignal={counters.tunnel}
           onTunnelChanged={setTunnelInfo}
         />
+      ) : null}
+      {activePage === 'board' ? (
+        <BoardPage api={api} projects={projects} refreshSignal={counters.board} />
       ) : null}
       {activePage === 'subagents' ? (
         <SubagentsPage api={api} projects={projects} refreshSignal={counters.subagents} />

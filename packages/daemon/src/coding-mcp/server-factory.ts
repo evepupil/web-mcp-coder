@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { PluginMcpToolDefinition, PluginRuntimeContext } from '@wmc/plugin-sdk';
 import { WmcError, isWmcError } from '@wmc/shared';
 import { readOptionalStringArg } from './helpers/args.js';
+import { createCodingBoardTools } from './tools/board.js';
 import { CODING_MCP_TOOLS } from './tools/index.js';
 import { type CodingToolContext, resolveToolSource } from './types.js';
 
@@ -19,10 +20,20 @@ function toSuccessToolResult(result: unknown): CallToolResult {
 
 function toErrorToolResult(err: unknown): CallToolResult {
   const code = isWmcError(err) ? err.code : 'INTERNAL_ERROR';
-  const message = err instanceof Error ? err.message : String(err);
+  const message = isWmcError(err) ? err.message : err instanceof Error ? err.message : String(err);
+  const details = isWmcError(err) ? err.details : undefined;
   return {
     isError: true,
-    content: [{ type: 'text', text: JSON.stringify({ error: code, message }) }],
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          error: code,
+          message,
+          ...(details !== undefined ? { details } : {}),
+        }),
+      },
+    ],
   };
 }
 
@@ -102,6 +113,26 @@ export function createCodingMcpServer(
         }
       },
     );
+  }
+
+  if (ctx.boardService !== undefined) {
+    for (const boardTool of createCodingBoardTools()) {
+      server.registerTool(
+        boardTool.name,
+        {
+          description: boardTool.description,
+          inputSchema: boardTool.inputSchema,
+        },
+        async (args: Record<string, unknown>): Promise<CallToolResult> => {
+          try {
+            const result = await boardTool.execute(args, ctx);
+            return toSuccessToolResult(result);
+          } catch (err: unknown) {
+            return toErrorToolResult(err);
+          }
+        },
+      );
+    }
   }
 
   if (extraRemoteTools !== undefined && extraRemoteTools.length > 0) {

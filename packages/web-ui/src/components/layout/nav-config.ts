@@ -33,6 +33,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
     id: 'extensions',
     label: '扩展',
     items: [
+      { id: 'board', label: '协作看板' },
       { id: 'subagents', label: '子代理会话' },
       { id: 'plugins', label: '插件' },
     ],
@@ -49,6 +50,7 @@ export const PAGE_BREADCRUMBS: Record<NavPageId, BreadcrumbMeta> = {
   tunnel: { group: '工作台', label: '隧道与接入' },
   overview: { group: '观测', label: '调用概览' },
   logs: { group: '观测', label: '调用日志' },
+  board: { group: '扩展', label: '协作看板' },
   subagents: { group: '扩展', label: '子代理会话' },
   plugins: { group: '扩展', label: '插件' },
   settings: { group: null, label: '设置' },

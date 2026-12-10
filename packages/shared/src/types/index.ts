@@ -3,7 +3,19 @@ import type {
   ActivityLogEntrySchema,
   ActivityLogFilterSchema,
   AppConfigSchema,
+  BoardActorSchema,
+  BoardMessageKindSchema,
+  BoardMessageSchema,
+  BoardPathLockSchema,
+  BoardSnapshotSchema,
+  BoardStallReportSchema,
+  BoardStatusSchema,
+  BoardSummarySchema,
+  BoardTaskSchema,
+  BoardTaskStatusSchema,
+  ClaimBoardTaskInputSchema,
   CreateActivityLogInputSchema,
+  CreateBoardInputSchema,
   CreateProjectInputSchema,
   DaemonRuntimeInfoSchema,
   DaemonWsEventSchema,
@@ -32,10 +44,13 @@ import type {
   PluginPanelToggleControlSchema,
   PluginStateEntrySchema,
   PluginSummarySchema,
+  PostBoardMessageInputSchema,
   ProjectAliasSchema,
   ProjectConfigSchema,
   ProjectPermissionsSchema,
   PublicAuthConfigSchema,
+  ReadBoardMessagesQuerySchema,
+  RecordReviewRejectionInputSchema,
   SkillStatusResponseSchema,
   SkillTargetIdSchema,
   SkillTargetInfoSchema,
@@ -63,7 +78,9 @@ import type {
   TunnelProtocolSchema,
   TunnelRuntimeStatusSchema,
   TunnelStateSchema,
+  UpdateBoardTaskInputSchema,
   UpdateProjectInputSchema,
+  UpsertBoardTaskInputSchema,
 } from '../schemas/index.js';
 
 export type PermissionScope = z.infer<typeof PermissionScopeSchema>;
@@ -138,3 +155,21 @@ export type SkillTargetInfo = z.infer<typeof SkillTargetInfoSchema>;
 export type SkillStatusResponse = z.infer<typeof SkillStatusResponseSchema>;
 export type InstallSkillInput = z.infer<typeof InstallSkillInputSchema>;
 export type InstallSkillResponse = z.infer<typeof InstallSkillResponseSchema>;
+
+export type BoardStatus = z.infer<typeof BoardStatusSchema>;
+export type BoardTaskStatus = z.infer<typeof BoardTaskStatusSchema>;
+export type BoardMessageKind = z.infer<typeof BoardMessageKindSchema>;
+export type BoardActor = z.infer<typeof BoardActorSchema>;
+export type BoardSummary = z.infer<typeof BoardSummarySchema>;
+export type BoardTask = z.infer<typeof BoardTaskSchema>;
+export type BoardMessage = z.infer<typeof BoardMessageSchema>;
+export type BoardPathLock = z.infer<typeof BoardPathLockSchema>;
+export type BoardStallReport = z.infer<typeof BoardStallReportSchema>;
+export type BoardSnapshot = z.infer<typeof BoardSnapshotSchema>;
+export type CreateBoardInput = z.infer<typeof CreateBoardInputSchema>;
+export type UpsertBoardTaskInput = z.infer<typeof UpsertBoardTaskInputSchema>;
+export type ClaimBoardTaskInput = z.infer<typeof ClaimBoardTaskInputSchema>;
+export type UpdateBoardTaskInput = z.infer<typeof UpdateBoardTaskInputSchema>;
+export type RecordReviewRejectionInput = z.infer<typeof RecordReviewRejectionInputSchema>;
+export type PostBoardMessageInput = z.infer<typeof PostBoardMessageInputSchema>;
+export type ReadBoardMessagesQuery = z.infer<typeof ReadBoardMessagesQuerySchema>;

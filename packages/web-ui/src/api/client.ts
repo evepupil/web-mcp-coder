@@ -1,19 +1,30 @@
 import type {
   ActivityLogEntry,
   ActivityLogFilter,
+  BoardMessage,
+  BoardSnapshot,
+  BoardStallReport,
+  BoardStatus,
+  BoardSummary,
+  BoardTask,
+  CreateBoardInput,
   CreateProjectInput,
   InstallSkillResponse,
   OverviewStats,
   OverviewTimeRange,
   PluginSummary,
+  PostBoardMessageInput,
   ProjectConfig,
   PublicAuthConfig,
+  ReadBoardMessagesQuery,
   SkillStatusResponse,
   SkillTargetId,
   SubagentSession,
   TunnelConfig,
   TunnelMode,
+  UpdateBoardTaskInput,
   UpdateProjectInput,
+  UpsertBoardTaskInput,
 } from '@wmc/shared';
 import type {
   AuthInfoResponse,
@@ -411,5 +422,106 @@ export class WebUiApiClient {
       method: 'POST',
       body: targets !== undefined && targets.length > 0 ? { targets } : {},
     });
+  }
+
+  public async listBoards(filter?: {
+    readonly projectAlias?: string | undefined;
+    readonly status?: BoardStatus | undefined;
+    readonly workflowKey?: string | undefined;
+  }): Promise<BoardSummary[]> {
+    const params = new URLSearchParams();
+    if (filter?.projectAlias !== undefined && filter.projectAlias.trim().length > 0) {
+      params.set('projectAlias', filter.projectAlias.trim());
+    }
+    if (filter?.status !== undefined) {
+      params.set('status', filter.status);
+    }
+    if (filter?.workflowKey !== undefined && filter.workflowKey.trim().length > 0) {
+      params.set('workflowKey', filter.workflowKey.trim());
+    }
+    const qs = params.toString();
+    const data = await this.request<{ readonly boards: BoardSummary[] }>(
+      qs.length > 0 ? `/api/boards?${qs}` : '/api/boards',
+    );
+    return data.boards;
+  }
+
+  public async createBoard(input: CreateBoardInput): Promise<BoardSummary> {
+    const data = await this.request<{ readonly board: BoardSummary }>('/api/boards', {
+      method: 'POST',
+      body: input,
+    });
+    return data.board;
+  }
+
+  public getBoardSnapshot(boardId: string, query?: ReadBoardMessagesQuery): Promise<BoardSnapshot> {
+    const params = new URLSearchParams();
+    if (query?.sinceSeq !== undefined) {
+      params.set('sinceSeq', String(query.sinceSeq));
+    }
+    if (query?.channel !== undefined && query.channel.trim().length > 0) {
+      params.set('channel', query.channel.trim());
+    }
+    if (query?.mentionsFor !== undefined && query.mentionsFor.trim().length > 0) {
+      params.set('mentionsFor', query.mentionsFor.trim());
+    }
+    if (query?.limit !== undefined) {
+      params.set('limit', String(query.limit));
+    }
+    const qs = params.toString();
+    const encoded = encodeURIComponent(boardId);
+    return this.request<BoardSnapshot>(
+      qs.length > 0 ? `/api/boards/${encoded}?${qs}` : `/api/boards/${encoded}`,
+    );
+  }
+
+  public async archiveBoard(boardId: string): Promise<BoardSummary> {
+    const encoded = encodeURIComponent(boardId);
+    const data = await this.request<{ readonly board: BoardSummary }>(
+      `/api/boards/${encoded}/archive`,
+      { method: 'POST', body: {} },
+    );
+    return data.board;
+  }
+
+  public async upsertBoardTask(boardId: string, input: UpsertBoardTaskInput): Promise<BoardTask> {
+    const encoded = encodeURIComponent(boardId);
+    const data = await this.request<{ readonly task: BoardTask }>(`/api/boards/${encoded}/tasks`, {
+      method: 'POST',
+      body: input,
+    });
+    return data.task;
+  }
+
+  public async updateBoardTask(
+    boardId: string,
+    taskId: string,
+    patch: UpdateBoardTaskInput,
+  ): Promise<BoardTask> {
+    const encodedBoard = encodeURIComponent(boardId);
+    const encodedTask = encodeURIComponent(taskId);
+    const data = await this.request<{ readonly task: BoardTask }>(
+      `/api/boards/${encodedBoard}/tasks/${encodedTask}`,
+      { method: 'PATCH', body: patch },
+    );
+    return data.task;
+  }
+
+  public async postBoardMessage(
+    boardId: string,
+    input: PostBoardMessageInput,
+  ): Promise<BoardMessage> {
+    const encoded = encodeURIComponent(boardId);
+    const data = await this.request<{ readonly message: BoardMessage }>(
+      `/api/boards/${encoded}/messages`,
+      { method: 'POST', body: input },
+    );
+    return data.message;
+  }
+
+  public getBoardStallStatus(boardId: string, thresholdSec?: number): Promise<BoardStallReport> {
+    const encoded = encodeURIComponent(boardId);
+    const qs = thresholdSec !== undefined ? `?thresholdSec=${thresholdSec}` : '';
+    return this.request<BoardStallReport>(`/api/boards/${encoded}/status${qs}`);
   }
 }

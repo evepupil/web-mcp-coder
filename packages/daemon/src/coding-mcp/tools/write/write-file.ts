@@ -1,8 +1,12 @@
 import { readFile, stat } from 'node:fs/promises';
-import { WmcError } from '@wmc/shared';
+import { BoardActorRoleSchema, WmcError } from '@wmc/shared';
 import { z } from 'zod';
 import { resolveProjectPath } from '../../../projects/index.js';
-import { parseToolArgs, readOptionalStringArg } from '../../helpers/args.js';
+import {
+  assertWritableBoardActor,
+  parseToolArgs,
+  readOptionalStringArg,
+} from '../../helpers/args.js';
 import {
   atomicWriteFile,
   formatRelativePath,
@@ -16,6 +20,22 @@ const WRITE_FILE_SCHEMA = {
   project: z.string().min(1).describe('项目别名'),
   path: z.string().min(1).describe('项目内相对文件路径'),
   content: z.string().describe('要写入的完整文本内容'),
+  actor: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('Optional actor handle for advisory board path-lock verification'),
+  actorRole: BoardActorRoleSchema.optional().describe(
+    'Optional actor permission role (readonly actors are blocked from writing)',
+  ),
+  boardId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('Optional target board ID (required when multiple boards are active)'),
 };
 
 export interface WriteFileResult {
@@ -43,6 +63,7 @@ export const writeFileTool: CodingMcpToolDescriptor = {
       },
       async () => {
         const args = parseToolArgs(WRITE_FILE_SCHEMA, rawArgs);
+        assertWritableBoardActor(args.actor, args.actorRole);
         const project = ctx.projectService.assertAccess(args.project, 'write');
         const resolved = await resolveProjectPath(project.rootPath, args.path);
         const displayPath = formatRelativePath(resolved.relativePath);
@@ -50,6 +71,13 @@ export const writeFileTool: CodingMcpToolDescriptor = {
         if (displayPath === '.') {
           throw new WmcError('INVALID_ARGUMENT', '不能将文件内容写入项目根目录本身');
         }
+        ctx.boardService?.assertPathUnlocked(
+          project.alias,
+          displayPath,
+          args.actor,
+          args.boardId,
+          args.actorRole,
+        );
 
         let existed = false;
         let previousContent = '';

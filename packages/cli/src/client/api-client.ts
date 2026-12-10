@@ -1,13 +1,25 @@
 import {
   type ActivityLogEntry,
   type ActivityLogFilter,
+  type BoardMessage,
+  type BoardSnapshot,
+  type BoardStallReport,
+  type BoardStatus,
+  type BoardSummary,
+  type BoardTask,
+  type CreateBoardInput,
   type CreateProjectInput,
   type DaemonRuntimeInfo,
   type PluginSummary,
+  type PostBoardMessageInput,
   type ProjectConfig,
+  type ReadBoardMessagesQuery,
+  type RecordReviewRejectionInput,
   type SubagentSession,
   type TunnelMode,
+  type UpdateBoardTaskInput,
   type UpdateProjectInput,
+  type UpsertBoardTaskInput,
   WmcError,
 } from '@wmc/shared';
 import { type DaemonConnectionInfo, extractDaemonRuntimeInfo } from './daemon-launcher.js';
@@ -255,5 +267,116 @@ export class DaemonApiClient {
           : true
       : true;
     return { closed, sessionId };
+  }
+
+  public async listBoards(filter?: {
+    readonly projectAlias?: string | undefined;
+    readonly status?: BoardStatus | undefined;
+    readonly workflowKey?: string | undefined;
+  }): Promise<BoardSummary[]> {
+    const query = buildQueryString({
+      projectAlias: filter?.projectAlias,
+      status: filter?.status,
+      workflowKey: filter?.workflowKey,
+    });
+    const payload = await this.request<unknown>('GET', `/api/boards${query}`);
+    return unwrapArray<BoardSummary>(payload, 'boards');
+  }
+
+  public async createBoard(input: CreateBoardInput): Promise<BoardSummary> {
+    const payload = await this.request<unknown>('POST', '/api/boards', input);
+    return unwrapObject<BoardSummary>(payload, 'board');
+  }
+
+  public async getBoardSnapshot(
+    boardId: string,
+    query?: ReadBoardMessagesQuery,
+  ): Promise<BoardSnapshot> {
+    const qs = buildQueryString({
+      sinceSeq: query?.sinceSeq,
+      channel: query?.channel,
+      mentionsFor: query?.mentionsFor,
+      limit: query?.limit,
+    });
+    return await this.request<BoardSnapshot>(
+      'GET',
+      `/api/boards/${encodeURIComponent(boardId)}${qs}`,
+    );
+  }
+
+  public async archiveBoard(boardId: string): Promise<BoardSummary> {
+    const payload = await this.request<unknown>(
+      'POST',
+      `/api/boards/${encodeURIComponent(boardId)}/archive`,
+      {},
+    );
+    return unwrapObject<BoardSummary>(payload, 'board');
+  }
+
+  public async upsertBoardTask(boardId: string, input: UpsertBoardTaskInput): Promise<BoardTask> {
+    const payload = await this.request<unknown>(
+      'POST',
+      `/api/boards/${encodeURIComponent(boardId)}/tasks`,
+      input,
+    );
+    return unwrapObject<BoardTask>(payload, 'task');
+  }
+
+  public async claimBoardTask(boardId: string, taskId: string, actor: string): Promise<BoardTask> {
+    const payload = await this.request<unknown>(
+      'POST',
+      `/api/boards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}/claim`,
+      { actor },
+    );
+    return unwrapObject<BoardTask>(payload, 'task');
+  }
+
+  public async updateBoardTask(
+    boardId: string,
+    taskId: string,
+    patch: UpdateBoardTaskInput,
+  ): Promise<BoardTask> {
+    const payload = await this.request<unknown>(
+      'PATCH',
+      `/api/boards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}`,
+      patch,
+    );
+    return unwrapObject<BoardTask>(payload, 'task');
+  }
+
+  public async recordBoardTaskRejection(
+    boardId: string,
+    taskId: string,
+    input?: RecordReviewRejectionInput,
+  ): Promise<BoardTask> {
+    const payload = await this.request<unknown>(
+      'POST',
+      `/api/boards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}/reject`,
+      input ?? {},
+    );
+    return unwrapObject<BoardTask>(payload, 'task');
+  }
+
+  public async postBoardMessage(
+    boardId: string,
+    input: PostBoardMessageInput,
+  ): Promise<BoardMessage> {
+    const payload = await this.request<unknown>(
+      'POST',
+      `/api/boards/${encodeURIComponent(boardId)}/messages`,
+      input,
+    );
+    return unwrapObject<BoardMessage>(payload, 'message');
+  }
+
+  public async getBoardStallStatus(
+    boardId: string,
+    thresholdSec?: number,
+  ): Promise<BoardStallReport> {
+    const qs = buildQueryString({ thresholdSec });
+    return await this.request<BoardStallReport>(
+      'GET',
+      `/api/boards/${encodeURIComponent(boardId)}/status${qs}`,
+    );
   }
 }

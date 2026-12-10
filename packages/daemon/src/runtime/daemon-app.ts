@@ -8,6 +8,7 @@ import {
   WmcError,
 } from '@wmc/shared';
 import { OAuthService } from '../auth/index.js';
+import { BoardService } from '../board/index.js';
 import { ToolAuditor } from '../logging/index.js';
 import { PluginHost } from '../plugins/index.js';
 import { ProjectService } from '../projects/index.js';
@@ -16,6 +17,7 @@ import { createPublicServerApp } from '../server/public-server.js';
 import { DaemonWsHub } from '../server/ws-hub.js';
 import {
   ActivityLogStore,
+  BoardStore,
   ConfigStore,
   DaemonEventBus,
   OAuthStore,
@@ -45,6 +47,7 @@ export interface DaemonInstance {
   readonly runtimeInfo: DaemonRuntimeInfo;
   readonly configStore: ConfigStore;
   readonly projectService: ProjectService;
+  readonly boardService: BoardService;
   readonly activityLogStore: ActivityLogStore;
   readonly sessionStore: SessionStore;
   readonly tunnelManager: TunnelManager;
@@ -82,7 +85,9 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
   const activityLogStore = new ActivityLogStore(db);
   const oauthStore = new OAuthStore(db);
   const sessionStore = new SessionStore(db);
+  const boardStore = new BoardStore(db);
   const projectService = new ProjectService(configStore, eventBus);
+  const boardService = new BoardService({ boardStore, projectService, eventBus });
   const oauthService = new OAuthService(configStore, oauthStore);
   const auditor = new ToolAuditor(activityLogStore, eventBus);
   const tunnelManager = new TunnelManager({
@@ -154,6 +159,7 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
         projectService,
         auditor,
         source: 'remote-coding-mcp',
+        boardService,
       },
       getTunnelPublicUrl: () => tunnelManager.getPublicUrl(),
       getExtraRemoteTools: remoteToolsBinding.getExtraRemoteTools,
@@ -186,6 +192,7 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
       tunnelManager,
       pluginHost,
       auditor,
+      boardService,
       eventBus,
       onShutdown: stop,
       webUiDistDir: options?.webUiDistDir,
@@ -219,6 +226,7 @@ export async function startDaemon(options?: DaemonStartOptions): Promise<DaemonI
       runtimeInfo,
       configStore,
       projectService,
+      boardService,
       activityLogStore,
       sessionStore,
       tunnelManager,

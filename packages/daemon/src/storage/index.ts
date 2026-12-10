@@ -4,6 +4,14 @@ export {
   type NewActivityLogInput,
 } from './activity-log-store.js';
 export {
+  type AppendBoardMessageRecordInput,
+  BoardStore,
+  type CreateBoardRecordInput,
+  type ListBoardMessagesOptions,
+  type UpdateBoardTaskRecordPatch,
+  type UpsertBoardTaskRecordInput,
+} from './board-store.js';
+export {
   type ConfigChangeListener,
   type ConfigMutator,
   ConfigStore,

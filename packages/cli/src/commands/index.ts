@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { registerAuthCommand } from './auth.js';
+import { registerBoardCommand } from './board.js';
 import { registerDaemonCommand } from './daemon.js';
 import { registerLogsCommand } from './logs.js';
 import { registerMcpLocalCommand } from './mcp-local.js';
@@ -35,6 +36,7 @@ export function createCliProgram(): Command {
 
   registerDaemonCommand(program);
   registerProjectCommand(program);
+  registerBoardCommand(program);
   registerTunnelCommand(program);
   registerAuthCommand(program);
   registerLogsCommand(program);
