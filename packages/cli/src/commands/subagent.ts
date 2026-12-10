@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import {
   type SubagentExecutionMode,
   SubagentExecutionModeSchema,
@@ -29,6 +30,47 @@ import {
 const SUBAGENT_PLUGIN_ID = 'webmcp-subagent';
 const DEFAULT_PROVIDER = 'gemini-web';
 const DEFAULT_POLL_INTERVAL_MS = 3_000;
+export const DEFAULT_WAIT_TIMEOUT_SECONDS = 600;
+export const DEFAULT_WAIT_INTERVAL_MS = 2_000;
+export const DEFAULT_WAIT_COMPACT_MAX_CHARS = 1_200;
+const CLI_ROLLOVER_TURN_THRESHOLD = 30;
+const CLI_ROLLOVER_CHARS_THRESHOLD = 300_000;
+
+export interface SubagentWaitSummaryItem {
+  readonly sessionId: string;
+  readonly provider: string;
+  readonly project: string;
+  readonly mode: SubagentExecutionMode;
+  readonly model: SubagentModelPreference;
+  readonly status: SubagentPollResult['status'];
+  readonly turnCount: number;
+  readonly durationMs: number | null;
+  readonly conversationUrl: string | null;
+  readonly progressText: string | null;
+  readonly reply: string | null;
+  readonly replyTruncated: boolean;
+  readonly replyChars: number;
+  readonly toolChangeCount: number;
+  readonly lastError: string | null;
+  readonly rolloverRecommended: boolean;
+}
+
+export interface SubagentWaitSummaryResult {
+  readonly allCompleted: boolean;
+  readonly timedOut: boolean;
+  readonly elapsedMs: number;
+  readonly total: number;
+  readonly completedCount: number;
+  readonly runningCount: number;
+  readonly errorCount: number;
+  readonly sessions: readonly SubagentWaitSummaryItem[];
+}
+
+interface SubagentWaitCommandOptions {
+  readonly timeout?: string | undefined;
+  readonly intervalMs?: string | undefined;
+  readonly compact?: boolean | string | undefined;
+}
 
 interface SubagentStatusOptions {
   readonly verify?: boolean | undefined;
@@ -40,7 +82,8 @@ interface SubagentLoginOptions {
 
 interface SubagentRunOptions {
   readonly project: string;
-  readonly prompt: string;
+  readonly prompt?: string | undefined;
+  readonly promptFile?: string | undefined;
   readonly provider?: string | undefined;
   readonly session?: string | undefined;
   readonly mode?: string | undefined;
@@ -116,6 +159,159 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export function parseCompactOption(raw: boolean | string | undefined): boolean {
+  if (raw === undefined || raw === true) {
+    return true;
+  }
+  if (raw === false) {
+    return false;
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'false' || normalized === '0' || normalized === 'no') {
+    return false;
+  }
+  return true;
+}
+
+export function truncateCliWaitReply(
+  reply: string | null,
+  compact: boolean,
+  maxChars = DEFAULT_WAIT_COMPACT_MAX_CHARS,
+): {
+  readonly reply: string | null;
+  readonly replyTruncated: boolean;
+  readonly replyChars: number;
+} {
+  if (reply === null) {
+    return { reply: null, replyTruncated: false, replyChars: 0 };
+  }
+  const replyChars = reply.length;
+  if (!compact || maxChars <= 0 || replyChars <= maxChars) {
+    return { reply, replyTruncated: false, replyChars };
+  }
+  return {
+    reply: `${reply.slice(0, Math.max(1, maxChars - 1))}…`,
+    replyTruncated: true,
+    replyChars,
+  };
+}
+
+export interface WaitForSubagentSessionsParams {
+  readonly sessionIds: readonly string[];
+  readonly timeoutSeconds?: number | undefined;
+  readonly intervalMs?: number | undefined;
+  readonly compact?: boolean | undefined;
+  readonly maxReplyChars?: number | undefined;
+  readonly pollSession: (sessionId: string) => Promise<SubagentPollResult>;
+  readonly sleepFn?: ((ms: number) => Promise<void>) | undefined;
+}
+
+export async function waitForSubagentSessions(
+  params: WaitForSubagentSessionsParams,
+): Promise<SubagentWaitSummaryResult> {
+  const uniqueIds = Array.from(
+    new Set(params.sessionIds.map((id) => id.trim()).filter((id) => id.length > 0)),
+  );
+  if (uniqueIds.length === 0) {
+    throw new WmcError('INVALID_ARGUMENT', '必须提供至少一个非空 sessionId');
+  }
+
+  const timeoutMs = Math.max(
+    1_000,
+    Math.min(params.timeoutSeconds ?? DEFAULT_WAIT_TIMEOUT_SECONDS, 3_600) * 1_000,
+  );
+  const intervalMs = Math.max(10, params.intervalMs ?? DEFAULT_WAIT_INTERVAL_MS);
+  const compact = params.compact ?? true;
+  const maxReplyChars = params.maxReplyChars ?? DEFAULT_WAIT_COMPACT_MAX_CHARS;
+  const sleepFn = params.sleepFn ?? sleep;
+
+  const startPerf = performance.now();
+  const deadlinePerf = startPerf + timeoutMs;
+  const snapshots = new Map<string, SubagentPollResult>();
+
+  while (true) {
+    const pendingIds = uniqueIds.filter((id) => {
+      const existing = snapshots.get(id);
+      return existing === undefined || existing.status === 'running';
+    });
+    if (pendingIds.length === 0) {
+      break;
+    }
+
+    const fetched = await Promise.all(
+      pendingIds.map(async (id) => ({ id, result: await params.pollSession(id) })),
+    );
+    for (const item of fetched) {
+      snapshots.set(item.id, item.result);
+    }
+
+    const hasRunning = uniqueIds.some((id) => snapshots.get(id)?.status === 'running');
+    if (!hasRunning) {
+      break;
+    }
+
+    const remainingMs = deadlinePerf - performance.now();
+    if (remainingMs <= 0) {
+      break;
+    }
+    await sleepFn(Math.min(intervalMs, Math.ceil(remainingMs)));
+  }
+
+  const items: SubagentWaitSummaryItem[] = uniqueIds.map((id) => {
+    const snap = snapshots.get(id);
+    if (snap === undefined) {
+      throw new WmcError('INTERNAL_ERROR', `未能获取会话 "${id}" 的轮询状态`);
+    }
+    const truncated = truncateCliWaitReply(snap.reply, compact, maxReplyChars);
+    return {
+      sessionId: snap.sessionId,
+      provider: snap.provider,
+      project: snap.project,
+      mode: snap.mode,
+      model: snap.model,
+      status: snap.status,
+      turnCount: snap.turnCount,
+      durationMs: snap.durationMs,
+      conversationUrl: snap.conversationUrl,
+      progressText: snap.progressText,
+      reply: truncated.reply,
+      replyTruncated: truncated.replyTruncated,
+      replyChars: truncated.replyChars,
+      toolChangeCount: snap.toolChanges.length,
+      lastError: snap.lastError,
+      rolloverRecommended:
+        snap.turnCount >= CLI_ROLLOVER_TURN_THRESHOLD ||
+        truncated.replyChars >= CLI_ROLLOVER_CHARS_THRESHOLD,
+    };
+  });
+
+  let completedCount = 0;
+  let runningCount = 0;
+  let errorCount = 0;
+  for (const item of items) {
+    if (item.status === 'running') {
+      runningCount += 1;
+    } else {
+      completedCount += 1;
+    }
+    if (item.status === 'error') {
+      errorCount += 1;
+    }
+  }
+
+  const allCompleted = runningCount === 0;
+  return {
+    allCompleted,
+    timedOut: !allCompleted,
+    elapsedMs: Math.max(0, Math.round(performance.now() - startPerf)),
+    total: items.length,
+    completedCount,
+    runningCount,
+    errorCount,
+    sessions: items,
+  };
+}
+
 export function registerSubagentCommand(program: Command): void {
   const subagent = program.command('subagent').description('控制 webmcp-subagent 网页版 AI 子代理');
 
@@ -155,7 +351,8 @@ export function registerSubagentCommand(program: Command): void {
     .command('run')
     .description('向网页子代理派发编程任务或复用既有会话继续追问')
     .requiredOption('--project <alias>', '目标受管项目别名')
-    .requiredOption('--prompt <text>', '任务指令内容')
+    .option('--prompt <text>', '任务指令内容')
+    .option('--prompt-file <path>', '从 UTF-8 文件读取多行任务指令（避免命令行换行截断）')
     .option('-p, --provider <id>', '目标网页 Provider（默认 gemini-web）', DEFAULT_PROVIDER)
     .option('-s, --session <id>', '复用已有子代理会话 ID')
     .option('-m, --mode <mode>', '执行模式（chat 对话 / task 云端沙箱任务）')
@@ -173,6 +370,25 @@ export function registerSubagentCommand(program: Command): void {
       if (options.async === true && options.sync === true) {
         throw new WmcError('INVALID_ARGUMENT', '--async 与 --sync 不能同时指定');
       }
+      if (options.prompt !== undefined && options.promptFile !== undefined) {
+        throw new WmcError('INVALID_ARGUMENT', '--prompt 与 --prompt-file 不能同时指定');
+      }
+
+      let resolvedPrompt = options.prompt ?? '';
+      if (options.promptFile !== undefined) {
+        try {
+          resolvedPrompt = await readFile(options.promptFile, 'utf8');
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new WmcError(
+            'FILE_NOT_FOUND',
+            `无法读取 --prompt-file "${options.promptFile}": ${msg}`,
+          );
+        }
+      }
+      if (resolvedPrompt.trim().length === 0) {
+        throw new WmcError('INVALID_ARGUMENT', '必须提供非空 --prompt 或 --prompt-file');
+      }
 
       const windowMode: SubagentWindowMode | undefined =
         options.headed === true ? 'headed' : options.headless === true ? 'headless' : undefined;
@@ -181,7 +397,7 @@ export function registerSubagentCommand(program: Command): void {
 
       const payload: Record<string, unknown> = {
         project: options.project.trim(),
-        prompt: options.prompt,
+        prompt: resolvedPrompt,
         provider: options.provider?.trim() || DEFAULT_PROVIDER,
       };
       if (options.session !== undefined && options.session.trim().length > 0) {
@@ -391,6 +607,49 @@ export function registerSubagentCommand(program: Command): void {
       }
 
       printJsonOrText(latestRaw, asJson, () => renderSubagentPollResult(latestRaw));
+    });
+
+  subagent
+    .command('wait <sessionIds...>')
+    .description('本地静默阻塞轮询多个子代理会话直至全部脱离 running，一次性输出紧凑摘要')
+    .option('--timeout <seconds>', '最大等待秒数（默认 600）', String(DEFAULT_WAIT_TIMEOUT_SECONDS))
+    .option('--interval-ms <ms>', '轮询间隔毫秒数（默认 2000）', String(DEFAULT_WAIT_INTERVAL_MS))
+    .option('--compact', '紧凑输出：单会话回复截断至 1200 字以内（默认开启）', true)
+    .option('--no-compact', '关闭紧凑截断，输出完整回复正文')
+    .action(async (sessionIds: string[], options: SubagentWaitCommandOptions, command: Command) => {
+      const timeoutSeconds =
+        options.timeout !== undefined
+          ? parsePositiveIntOption(options.timeout, '--timeout', { min: 1, max: 3_600 })
+          : DEFAULT_WAIT_TIMEOUT_SECONDS;
+      const intervalMs =
+        options.intervalMs !== undefined
+          ? parsePositiveIntOption(options.intervalMs, '--interval-ms', { min: 200, max: 60_000 })
+          : DEFAULT_WAIT_INTERVAL_MS;
+      const compact = parseCompactOption(options.compact);
+      const asJson = isJsonOutput(command);
+      const { client } = await connectDaemon();
+
+      const summary = await waitForSubagentSessions({
+        sessionIds,
+        timeoutSeconds,
+        intervalMs,
+        compact,
+        pollSession: async (id) => {
+          const raw = await client.invokePluginAction<unknown>(SUBAGENT_PLUGIN_ID, 'poll_session', {
+            sessionId: id,
+          });
+          return SubagentPollResultSchema.parse(raw);
+        },
+      });
+
+      printJsonOrText(summary, asJson, () =>
+        summary.sessions
+          .map(
+            (item) =>
+              `[${item.sessionId}] status=${item.status} mode=${item.mode} model=${item.model} changes=${item.toolChangeCount}\n${item.reply ?? item.lastError ?? '(无回复)'}`,
+          )
+          .join('\n---\n'),
+      );
     });
 
   subagent
